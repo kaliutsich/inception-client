@@ -2,13 +2,59 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from urllib.parse import urlparse, parse_qs
 class Handler(BaseHTTPRequestHandler):
+    MAX_BODY = 128 * 1024 * 1024
+
+    def read_exact(self, size):
+        data = self.rfile.read(size)
+        if len(data) != size:
+            raise ValueError('Incomplete request body')
+        return data
+
+    def read_body(self):
+        transfer = self.headers.get('Transfer-Encoding', '').strip().lower()
+        length = self.headers.get('Content-Length')
+        if transfer:
+            if transfer != 'chunked' or length is not None:
+                raise ValueError('Unsupported or ambiguous request framing')
+            body = bytearray()
+            while True:
+                line = self.rfile.readline(8192)
+                if not line.endswith(b'\r\n'):
+                    raise ValueError('Invalid chunk header')
+                size = int(line[:-2].split(b';', 1)[0], 16)
+                if size < 0 or len(body) + size > self.MAX_BODY:
+                    raise ValueError('Invalid chunk size or body too large')
+                if size == 0:
+                    # Consume optional trailers and the terminating blank line.
+                    while True:
+                        trailer = self.rfile.readline(8192)
+                        if trailer == b'\r\n':
+                            return bytes(body)
+                        if not trailer.endswith(b'\r\n'):
+                            raise ValueError('Invalid chunk trailer')
+                body.extend(self.read_exact(size))
+                if self.read_exact(2) != b'\r\n':
+                    raise ValueError('Invalid chunk terminator')
+        size = int(length or 0)
+        if not 0 <= size <= self.MAX_BODY:
+            raise ValueError('Invalid Content-Length')
+        return self.read_exact(size)
+
     def reply(self, body, code=200, raw=False):
         data=body if raw else json.dumps(body).encode();self.send_response(code);self.send_header('Content-Type','application/json');self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data)
     def handle_request(self):
         if self.headers.get('Authorization')!='Bearer mock-token':return self.reply({'error':'Missing token'},401)
-        url=urlparse(self.path);p=url.path;q=parse_qs(url.query);data=self.rfile.read(int(self.headers.get('Content-Length',0)))
+        url=urlparse(self.path);p=url.path;q=parse_qs(url.query)
+        try:
+            data = self.read_body()
+        except ValueError as ex:
+            return self.reply({'error':str(ex)},400)
         if p=='/workers' and self.command=='GET':return self.reply([])
-        if p=='/workers/start':return self.reply(dict(json.loads(data),id='test',status='Running'))
+        if p=='/workers/start':
+            try:
+                return self.reply(dict(json.loads(data),id='test',status='Running'))
+            except (ValueError,TypeError):
+                return self.reply({'error':'Invalid worker JSON'},400)
         if p=='/workers/test/stop':return self.reply({'status':'Stopping'})
         if p=='/urls':return self.reply({'status':'Queued'})
         if p=='/trace/vacancy/files':return self.reply([{'id':'worker/file.jsonl','name':'file.jsonl','active':False}] if self.command=='GET' else {'deleted':True})
