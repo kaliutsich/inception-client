@@ -1,0 +1,11 @@
+**/bin/
+**/obj/
+.git/
+.github/
+.env
+.env.*
+data/
+scripts/
+README.md
+**/credentials.json
+**/tokens/

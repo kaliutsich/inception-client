@@ -1,0 +1,24 @@
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+from urllib.parse import urlparse, parse_qs
+class Handler(BaseHTTPRequestHandler):
+    def reply(self, body, code=200, raw=False):
+        data=body if raw else json.dumps(body).encode();self.send_response(code);self.send_header('Content-Type','application/json');self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data)
+    def handle_request(self):
+        if self.headers.get('Authorization')!='Bearer mock-token':return self.reply({'error':'Missing token'},401)
+        url=urlparse(self.path);p=url.path;q=parse_qs(url.query);data=self.rfile.read(int(self.headers.get('Content-Length',0)))
+        if p=='/workers' and self.command=='GET':return self.reply([])
+        if p=='/workers/start':return self.reply(dict(json.loads(data),id='test',status='Running'))
+        if p=='/workers/test/stop':return self.reply({'status':'Stopping'})
+        if p=='/urls':return self.reply({'status':'Queued'})
+        if p=='/trace/vacancy/files':return self.reply([{'id':'worker/file.jsonl','name':'file.jsonl','active':False}] if self.command=='GET' else {'deleted':True})
+        if p=='/trace/vacancy/download':return self.reply(b'{"url":"https://example.com"}\n',raw=True)
+        if p=='/training/files':return self.reply([] if self.command=='GET' else {'deleted':True})
+        if p=='/training/files/download':return self.reply(b'[]',raw=True)
+        if p=='/training/documents/import':
+            assert q.get('requireConfirmed')==['true'];assert self.headers.get('Content-Type')=='application/json';assert json.loads(data)[0]['confirmedClassification']=='Architect';return self.reply({'count':1,'skipped':0})
+        if p=='/training/model':return self.reply({'error':'No model'},404)
+        if p=='/training/train':return self.reply({'version':'mock'})
+        return self.reply({'error':'Not found'},404)
+    do_GET=do_POST=do_DELETE=handle_request
+ThreadingHTTPServer(('0.0.0.0',18081),Handler).serve_forever()

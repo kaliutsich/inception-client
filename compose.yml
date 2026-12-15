@@ -1,0 +1,21 @@
+name: inception-client
+services:
+  app:
+    image: inception-client:latest
+    restart: unless-stopped
+    user: "${HOST_UID:?HOST_UID required}:${HOST_GID:?HOST_GID required}"
+    environment:
+      ASPNETCORE_HTTP_PORTS: "8080"
+      INCEPTION_DATA_DIR: /data
+      HOME: /tmp
+      Discovery__BaseUrl: http://host.docker.internal:8081
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "8084:8080"
+    volumes:
+      - type: bind
+        source: ${DATA_DIR:?DATA_DIR required}
+        target: /data
+        bind:
+          create_host_path: false

@@ -1,0 +1,72 @@
+using System.Net.Http.Json;
+using System.Net.Http.Headers;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Google;
+
+var root=Path.GetFullPath(Environment.GetEnvironmentVariable("INCEPTION_DATA_DIR")??"data");
+if(args.Contains("--authorize-drive")){await DriveFiles.Authorize(root);return;}
+var builder=WebApplication.CreateBuilder(args);
+var local=Path.Combine(root,"client");Directory.CreateDirectory(local);
+builder.Configuration.AddJsonFile(Path.Combine(local,"settings.json"),optional:true,reloadOnChange:true);
+builder.Configuration.AddEnvironmentVariables();
+builder.WebHost.ConfigureKestrel(o=>o.Limits.MaxRequestBodySize=DiscoveryApi.MaxBytes);
+builder.Services.AddSingleton(new DriveFiles(root));
+builder.Services.AddHttpClient<DiscoveryApi>(c=>{c.Timeout=TimeSpan.FromMinutes(15);}).ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler{AllowAutoRedirect=false,UseProxy=false});
+var app=builder.Build();
+app.Use(async (ctx,next)=>{
+    ctx.Response.Headers["X-Content-Type-Options"]="nosniff";
+    ctx.Response.Headers["Referrer-Policy"]="no-referrer";
+    ctx.Response.Headers["Content-Security-Policy"]="default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'";
+    if(ctx.Request.Path.StartsWithSegments("/api")){
+        ctx.Response.Headers.CacheControl="no-store";
+        var token=app.Configuration["ApiToken"];
+        if(string.IsNullOrWhiteSpace(token)){ctx.Response.StatusCode=503;await ctx.Response.WriteAsJsonAsync(new{error="Configure ApiToken in /data/client/settings.json."});return;}
+        if(!CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(ctx.Request.Headers.Authorization.ToString()),Encoding.UTF8.GetBytes("Bearer "+token))){ctx.Response.StatusCode=401;return;}
+    }
+    try{await next(ctx);}catch(Exception ex) when(!ctx.Response.HasStarted&&!ctx.RequestAborted.IsCancellationRequested){
+        var status=ex switch{UpstreamException e=>e.Status,ArgumentException or JsonException or InvalidDataException=>400,KeyNotFoundException=>404,InvalidOperationException=>409,GoogleApiException or HttpRequestException=>502,_=>500};
+        app.Logger.LogWarning("Client operation failed: {Type} ({Status})",ex.GetType().Name,status);
+        ctx.Response.StatusCode=status;
+        await ctx.Response.WriteAsJsonAsync(new{error=status<500?ex.Message:"Operation failed. Check Client logs and configuration."});
+    }
+});
+app.UseDefaultFiles();app.UseStaticFiles();
+app.MapGet("/health",()=>new{service="Inception.Client",status="Healthy"});
+app.MapGet("/api/workers",(DiscoveryApi d,CancellationToken ct)=>d.Forward(HttpMethod.Get,"/workers",ct));
+app.MapPost("/api/workers/start",(WorkerRequest input,DiscoveryApi d,CancellationToken ct)=>d.Forward(HttpMethod.Post,"/workers/start",ct,JsonContent.Create(input)));
+app.MapPost("/api/workers/{id}/stop",(string id,DiscoveryApi d,CancellationToken ct)=>d.Forward(HttpMethod.Post,"/workers/"+Uri.EscapeDataString(id)+"/stop",ct));
+app.MapPost("/api/urls",(SeedRequest input,DiscoveryApi d,CancellationToken ct)=>d.Forward(HttpMethod.Post,"/urls",ct,JsonContent.Create(input)));
+app.MapGet("/api/trace",(DiscoveryApi d,CancellationToken ct)=>d.Forward(HttpMethod.Get,"/trace/vacancy/files",ct));
+app.MapGet("/api/trace/download",async (string id,DiscoveryApi d,CancellationToken ct)=>Results.File(await d.GetBytes(DiscoveryApi.Query("/trace/vacancy/download",id),ct),"application/x-ndjson",Path.GetFileName(id)));
+app.MapDelete("/api/trace",(string id,DiscoveryApi d,CancellationToken ct)=>d.Forward(HttpMethod.Delete,DiscoveryApi.Query("/trace/vacancy/files",id),ct));
+app.MapPost("/api/trace/move",async (FileRequest input,DiscoveryApi d,DriveFiles drive,CancellationToken ct)=>{
+    var data=await d.GetBytes(DiscoveryApi.Query("/trace/vacancy/download",input.Id)+"&closed=true",ct);
+    var result=await drive.UploadTrace(input.Id.Replace('/','_'),data,ct);
+    await d.GetBytes(DiscoveryApi.Query("/trace/vacancy/files",input.Id),ct,HttpMethod.Delete);
+    return Results.Ok(new{moved=true,driveId=result});
+});
+app.MapGet("/api/training",(DiscoveryApi d,CancellationToken ct)=>d.Forward(HttpMethod.Get,"/training/files",ct));
+app.MapGet("/api/training/download",async (string id,DiscoveryApi d,CancellationToken ct)=>Results.File(await d.GetBytes(DiscoveryApi.Query("/training/files/download",id),ct),"application/json",Path.GetFileName(id)));
+app.MapDelete("/api/training",(string id,DiscoveryApi d,CancellationToken ct)=>d.Forward(HttpMethod.Delete,DiscoveryApi.Query("/training/files",id),ct));
+app.MapPost("/api/training/upload",async (HttpRequest request,DiscoveryApi d,CancellationToken ct)=>{
+    var content=await DiscoveryApi.ReadBounded(request.Body,ct);
+    return Results.Bytes(await d.Import(content,ct),"application/json");
+});
+app.MapGet("/api/drive/output",(DriveFiles drive,CancellationToken ct)=>drive.Output(ct));
+app.MapPost("/api/drive/import",async (FileRequest input,DiscoveryApi d,DriveFiles drive,CancellationToken ct)=>{
+    var downloaded=await drive.DownloadOutput(input.Id,ct);
+    var imported=await d.Import(downloaded.Bytes,ct);
+    // Strict import rejects any unconfirmed records before persisting.
+    using var json=JsonDocument.Parse(imported);
+    if(json.RootElement.GetProperty("count").GetInt32()<=0||json.RootElement.GetProperty("skipped").GetInt32()!=0)throw new InvalidOperationException("Import did not accept every record; Drive file retained.");
+    await drive.TrashOutput(input.Id,downloaded.Version,ct);
+    return Results.Bytes(imported,"application/json");
+});
+app.MapGet("/api/model",(DiscoveryApi d,CancellationToken ct)=>d.Forward(HttpMethod.Get,"/training/model",ct));
+app.MapPost("/api/model/train",(DiscoveryApi d,CancellationToken ct)=>d.Forward(HttpMethod.Post,"/training/train",ct));
+app.Run();
+internal record WorkerRequest(string Crawler,bool Trace=false);
+internal record SeedRequest(string Url,string Crawler="General",bool Refresh=false);
+internal record FileRequest(string Id);

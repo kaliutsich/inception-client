@@ -1,0 +1,147 @@
+name: Deploy Inception.Client
+on:
+  push:
+    branches: [main, master, dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: inception-client-deploy
+  cancel-in-progress: false
+
+jobs:
+  detect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SSH_HOST: ${{ secrets.SSH_HOST }}
+      SSH_USER: ${{ secrets.SSH_USER }}
+    outputs:
+      platform: ${{ steps.vm.outputs.platform }}
+      runner: ${{ steps.vm.outputs.runner }}
+    steps:
+      - name: Configure SSH
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          : "${SSH_HOST:?SSH_HOST is required}"
+          : "${SSH_USER:?SSH_USER is required}"
+          : "${SSH_PRIVATE_KEY:?SSH_PRIVATE_KEY is required}"
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/inception_key
+          chmod 600 ~/.ssh/inception_key
+          cat > ~/.ssh/config <<EOF
+          Host inception-vm
+            HostName $SSH_HOST
+            User $SSH_USER
+            IdentityFile ~/.ssh/inception_key
+            IdentitiesOnly yes
+            BatchMode yes
+            StrictHostKeyChecking no
+            UserKnownHostsFile /dev/null
+            GlobalKnownHostsFile /dev/null
+            ConnectTimeout 15
+          EOF
+          chmod 600 ~/.ssh/config
+
+      - name: Check VM and determine architecture
+        id: vm
+        run: |
+          set -euo pipefail
+          arch=$(ssh inception-vm 'uname -m')
+          case "$arch" in
+            x86_64) platform=linux/amd64; runner=ubuntu-24.04 ;;
+            aarch64|arm64) platform=linux/arm64; runner=ubuntu-24.04-arm ;;
+            *) echo "Unsupported VM architecture: $arch"; exit 1 ;;
+          esac
+          echo "platform=$platform" >> "$GITHUB_OUTPUT"
+          echo "runner=$runner" >> "$GITHUB_OUTPUT"
+          ssh inception-vm 'test "$(id -u)" != 0 && sudo -n docker info >/dev/null && sudo -n docker compose version && command -v curl && command -v gzip && mkdir -p "$HOME/inception-client/scripts"'
+
+  deploy:
+    needs: detect
+    runs-on: ${{ needs.detect.outputs.runner }}
+    timeout-minutes: 60
+    env:
+      SSH_HOST: ${{ secrets.SSH_HOST }}
+      SSH_USER: ${{ secrets.SSH_USER }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure SSH
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          : "${SSH_HOST:?SSH_HOST is required}"
+          : "${SSH_USER:?SSH_USER is required}"
+          : "${SSH_PRIVATE_KEY:?SSH_PRIVATE_KEY is required}"
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/inception_key
+          chmod 600 ~/.ssh/inception_key
+          cat > ~/.ssh/config <<EOF
+          Host inception-vm
+            HostName $SSH_HOST
+            User $SSH_USER
+            IdentityFile ~/.ssh/inception_key
+            IdentitiesOnly yes
+            BatchMode yes
+            StrictHostKeyChecking no
+            UserKnownHostsFile /dev/null
+            GlobalKnownHostsFile /dev/null
+            ConnectTimeout 15
+          EOF
+          chmod 600 ~/.ssh/config
+
+      - name: Verify native runner architecture
+        env:
+          PLATFORM: ${{ needs.detect.outputs.platform }}
+        run: |
+          set -euo pipefail
+          case "$(uname -m):$PLATFORM" in
+            x86_64:linux/amd64|aarch64:linux/arm64|arm64:linux/arm64) ;;
+            *) echo "Runner architecture does not match $PLATFORM" >&2; exit 1 ;;
+          esac
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build Docker image on GitHub runner
+        env:
+          PLATFORM: ${{ needs.detect.outputs.platform }}
+        run: |
+          set -euo pipefail
+          docker buildx build --platform "$PLATFORM" --load --tag inception-client:latest .
+
+      - name: Test Docker image before deployment
+        env:
+          PLATFORM: ${{ needs.detect.outputs.platform }}
+        run: |
+          set -euo pipefail
+          data_dir=$(mktemp -d)
+          python3 scripts/mock-discovery.py &
+          mock=$!
+          container=""
+          trap 'kill "$mock" 2>/dev/null || true; if [[ -n "$container" ]]; then docker rm -f "$container" >/dev/null 2>&1 || true; fi; rm -rf -- "$data_dir"' EXIT
+          container=$(docker run -d --user "$(id -u):$(id -g)" -e HOME=/tmp --platform "$PLATFORM" --add-host host.docker.internal:host-gateway -e ApiToken=ci-token -e Discovery__ApiToken=mock-token -e Discovery__BaseUrl=http://host.docker.internal:18081 -v "$data_dir:/data" -p 127.0.0.1:18080:8080 inception-client:latest)
+          healthy=false
+          for attempt in $(seq 1 60); do
+            if curl --noproxy '*' -fsS --max-time 3 http://127.0.0.1:18080/health >/dev/null; then healthy=true; break; fi
+            sleep 2
+          done
+          if [[ "$healthy" != true ]]; then docker logs "$container"; exit 1; fi
+          python3 scripts/smoke-test.py
+
+      - name: Transfer image and deployment files
+        run: |
+          set -euo pipefail
+          docker save inception-client:latest | gzip -1 | ssh inception-vm 'bash -o pipefail -c "gzip -dc | sudo -n docker load"'
+          scp compose.yml inception-vm:inception-client/compose.yml
+          scp scripts/deploy.sh inception-vm:inception-client/scripts/deploy.sh
+
+      - name: Deploy and verify health and storage on VM
+        run: |
+          set -euo pipefail
+          ssh inception-vm 'bash "$HOME/inception-client/scripts/deploy.sh"'

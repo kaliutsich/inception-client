@@ -424,3 +424,11 @@ FodyWeavers.xsd
 
 # Official VS Code C# Dev Kit Extension exclusion
 #*.lscache
+
+# Inception local runtime files
+.env
+.env.*
+data/
+!.env.example
+credentials.json
+tokens/
