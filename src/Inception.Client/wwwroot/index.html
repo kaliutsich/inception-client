@@ -6,10 +6,10 @@
 </head>
 <body>
 <main>
-<header><h1>Inception</h1><p>Discovery management</p></header>
-<section class="toolbar"><label>Client API token <input id="token" type="password" autocomplete="off" placeholder="Token from client settings"></label><button id="connect">Connect / refresh</button></section>
-<nav aria-label="Main tabs"><button id="workers-tab" aria-selected="true">Workers</button><button id="classification-tab" aria-selected="false">Classification</button></nav>
-<p id="status" role="status" aria-live="polite">Enter the client token to connect.</p>
+<header><h1>Inception</h1><p>Discovery and vacancies</p></header>
+<section class="toolbar"><button id="connect" type="button">Refresh</button></section>
+<nav aria-label="Main tabs"><button id="workers-tab" aria-selected="true">Workers</button><button id="classification-tab" aria-selected="false">Classification</button><button id="vacancies-tab" aria-selected="false">Vacancies</button></nav>
+<p id="status" role="status" aria-live="polite">Loading…</p>
 <section id="workers" aria-labelledby="workers-tab">
 <h2>Workers</h2>
 <form id="start-worker" class="toolbar"><label>Type <select id="worker-kind"><option>General</option><option>Vacancy</option></select></label><label><input id="worker-trace" type="checkbox"> Trace</label><button>Start worker</button></form>
@@ -25,5 +25,11 @@
 <h3>Google Drive — inception/output</h3><p>Move imports all confirmed records into a local training JSON file, then sends the source to Drive trash.</p><button id="drive-refresh">Refresh Drive files</button><p id="drive-status" class="muted" role="status"></p>
 <div class="table-wrap"><table><thead><tr><th>File</th><th>Size</th><th>Action</th></tr></thead><tbody id="drive-rows"></tbody></table></div>
 <h3>Active model</h3><p id="model-info">Not loaded.</p><button id="train">Train and activate model</button><p class="muted">Changing training files does not modify the active model until retraining.</p>
+</section>
+<section id="vacancies" aria-labelledby="vacancies-tab" hidden>
+<h2>Suitable vacancies</h2>
+<p class="muted">Vacancies accepted by Discovery for your profile and preferences. Results are not re-assessed by the Client.</p>
+<div class="table-wrap"><table><thead><tr><th>Title / description</th><th>Company</th><th>Location</th><th>Application</th></tr></thead><tbody id="vacancy-rows"></tbody></table></div>
+<div class="toolbar"><button id="vacancy-prev" type="button" disabled>Previous</button><span id="vacancy-page" class="muted" aria-live="polite">Page 1</span><button id="vacancy-next" type="button" disabled>Next</button></div>
 </section>
 </main></body></html>

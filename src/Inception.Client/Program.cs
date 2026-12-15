@@ -1,7 +1,4 @@
 using System.Net.Http.Json;
-using System.Net.Http.Headers;
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using Google;
 
@@ -21,9 +18,15 @@ app.Use(async (ctx,next)=>{
     ctx.Response.Headers["Content-Security-Policy"]="default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'";
     if(ctx.Request.Path.StartsWithSegments("/api")){
         ctx.Response.Headers.CacheControl="no-store";
-        var token=app.Configuration["ApiToken"];
-        if(string.IsNullOrWhiteSpace(token)){ctx.Response.StatusCode=503;await ctx.Response.WriteAsJsonAsync(new{error="Configure ApiToken in /data/client/settings.json."});return;}
-        if(!CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(ctx.Request.Headers.Authorization.ToString()),Encoding.UTF8.GetBytes("Bearer "+token))){ctx.Response.StatusCode=401;return;}
+        // Private network deployment: no Client API token. Reject cross-origin
+        // browser mutations, while allowing same-origin UI and CLI requests.
+        if(!HttpMethods.IsGet(ctx.Request.Method)&&!HttpMethods.IsHead(ctx.Request.Method)&&!HttpMethods.IsOptions(ctx.Request.Method)){
+            var origin=ctx.Request.Headers["Origin"].ToString();
+            if(string.Equals(ctx.Request.Headers["Sec-Fetch-Site"].ToString(),"cross-site",StringComparison.OrdinalIgnoreCase)||
+               (origin.Length>0&&!string.Equals(origin,$"{ctx.Request.Scheme}://{ctx.Request.Host}",StringComparison.OrdinalIgnoreCase))){
+                ctx.Response.StatusCode=403;return;
+            }
+        }
     }
     try{await next(ctx);}catch(Exception ex) when(!ctx.Response.HasStarted&&!ctx.RequestAborted.IsCancellationRequested){
         var status=ex switch{UpstreamException e=>e.Status,ArgumentException or JsonException or InvalidDataException=>400,KeyNotFoundException=>404,InvalidOperationException=>409,GoogleApiException or HttpRequestException=>502,_=>500};
@@ -34,6 +37,11 @@ app.Use(async (ctx,next)=>{
 });
 app.UseDefaultFiles();app.UseStaticFiles();
 app.MapGet("/health",()=>new{service="Inception.Client",status="Healthy"});
+app.MapGet("/api/vacancies",(int? limit,string? after,DiscoveryApi d,CancellationToken ct)=>{
+    var pageSize=Math.Clamp(limit??51,1,101);
+    var cursor=Uri.EscapeDataString(after??"");
+    return d.Forward(HttpMethod.Get,$"/vacancies?limit={pageSize}&after={cursor}",ct);
+});
 app.MapGet("/api/workers",(DiscoveryApi d,CancellationToken ct)=>d.Forward(HttpMethod.Get,"/workers",ct));
 app.MapPost("/api/workers/start",(WorkerRequest input,DiscoveryApi d,CancellationToken ct)=>d.Forward(HttpMethod.Post,"/workers/start",ct,JsonContent.Create(input)));
 app.MapPost("/api/workers/{id}/stop",(string id,DiscoveryApi d,CancellationToken ct)=>d.Forward(HttpMethod.Post,"/workers/"+Uri.EscapeDataString(id)+"/stop",ct));

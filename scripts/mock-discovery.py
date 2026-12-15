@@ -49,6 +49,11 @@ class Handler(BaseHTTPRequestHandler):
             data = self.read_body()
         except ValueError as ex:
             return self.reply({'error':str(ex)},400)
+        if p=='/vacancies' and self.command=='GET':
+            after=q.get('after',[''])[0]
+            limit=int(q.get('limit',['100'])[0])
+            rows=[dict(id=f'{i:03d}',url=f'https://example.com/jobs/{i}',title=f'Software Architect {i}',company='Example',location='Warsaw',description='Architecture and .NET',applyUrl=f'https://example.com/apply/{i}',contactEmail=None) for i in range(1,54)]
+            return self.reply([v for v in rows if v['id']>after][:limit])
         if p=='/workers' and self.command=='GET':return self.reply([])
         if p=='/workers/start':
             try:

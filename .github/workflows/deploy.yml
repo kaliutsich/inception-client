@@ -125,7 +125,7 @@ jobs:
           mock=$!
           container=""
           trap 'kill "$mock" 2>/dev/null || true; if [[ -n "$container" ]]; then docker rm -f "$container" >/dev/null 2>&1 || true; fi; rm -rf -- "$data_dir"' EXIT
-          container=$(docker run -d --user "$(id -u):$(id -g)" -e HOME=/tmp --platform "$PLATFORM" --add-host host.docker.internal:host-gateway -e ApiToken=ci-token -e Discovery__ApiToken=mock-token -e Discovery__BaseUrl=http://host.docker.internal:18081 -v "$data_dir:/data" -p 127.0.0.1:18080:8080 inception-client:latest)
+          container=$(docker run -d --user "$(id -u):$(id -g)" -e HOME=/tmp --platform "$PLATFORM" --add-host host.docker.internal:host-gateway -e Discovery__ApiToken=mock-token -e Discovery__BaseUrl=http://host.docker.internal:18081 -v "$data_dir:/data" -p 127.0.0.1:18080:8080 inception-client:latest)
           healthy=false
           for attempt in $(seq 1 60); do
             if curl --noproxy '*' -fsS --max-time 3 http://127.0.0.1:18080/health >/dev/null; then healthy=true; break; fi
