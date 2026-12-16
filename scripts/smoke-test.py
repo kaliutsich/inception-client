@@ -31,7 +31,11 @@ next_page=obj('/api/vacancies?limit=51&after=050')
 assert [v['id'] for v in next_page]==['051','052','053']
 assert obj('/api/vacancies?after=053')==[]
 assert 'description' not in page[0] and page[0]['status']=='to process'
-assert obj('/api/vacancies/050/status','POST',{'status':'applied'})['status']=='applied'
+assert obj('/api/vacancies/050')['description']=='Architecture and .NET'
+assert obj('/api/vacancies/050')['applyUrl']=='https://example.com/apply/50'
+error('/api/vacancies/missing',404)
+assert obj('/api/vacancies/050/status','POST',{'status':'applied','expectedStatus':'to process'})['status']=='applied'
+error('/api/vacancies/050/status',409,method='POST',data={'status':'rejected','expectedStatus':'to process'})
 assert [v['id'] for v in obj('/api/vacancies?status=applied&limit=1')]==['050']
 assert obj('/api/vacancies?status=applied&after=050')==[]
 assert '050' not in [v['id'] for v in obj('/api/vacancies?status=to%20process&limit=101')]
@@ -70,4 +74,7 @@ extension_error(400,body=b'not JSON\n')
 extension_error(400,body=valid.replace(b'Visible .NET job description',b' '))
 extension_error(400,url='/api/extension/upload?batchId=invalid')
 extension_error(409) # valid payload reaches native Google Drive service
+linked=dict(json.loads(valid),applyUrl='https://example.com/apply/1?source=LinkedIn')
+extension_error(409,body=json.dumps(linked).encode()+b'\n')
+extension_error(400,body=json.dumps(dict(linked,applyUrl='javascript:alert(1)')).encode()+b'\n')
 print('Extension upload endpoint validation passed')

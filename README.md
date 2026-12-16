@@ -86,3 +86,7 @@ Confirmed records with empty or whitespace-only text are skipped during batch im
 
 ### Training tab
 Active model is shown above Training files. Select at least two batches using checkboxes, then **Merge selected**. The first selected filename remains the target; other batches are deleted only after the combined JSON array is published. Record chronology and the effective training corpus are preserved. If unselected overlapping batches would change the effective records, the merge is rejected; include those batches or select a different target. The combined selection and resulting file must fit within 128 MiB. Google Drive output remains on Classification. Merging does not retrain the active model.
+
+### Agent vacancy API
+
+`GET /api/vacancies?status=to%20process&limit=20` (summary, cursor `after`), `GET /api/vacancies/{id}` (full vacancy with description and applyUrl), `POST /api/vacancies/{id}/status` (`status`, optional `expectedStatus`). Use only over the trusted WireGuard network; Client intentionally has no token. No application submission endpoint is added by this change. Extension upload accepts optional `applyUrl`.

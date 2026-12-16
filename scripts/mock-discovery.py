@@ -59,8 +59,14 @@ class Handler(BaseHTTPRequestHandler):
                 v['status']=self.statuses.get(v['id'],'to process')
                 if q.get('summary')==['true']:v.pop('description',None)
             return self.reply([v for v in rows if v['id']>after and (not status or v['status']==status)][:limit])
+        if p.startswith('/vacancies/') and self.command=='GET':
+            id=p.split('/')[2]
+            if not id.isdigit() or not 1<=int(id)<=53:return self.reply({'error':'Not found'},404)
+            i=int(id)
+            return self.reply(dict(id=id,url=f'https://example.com/jobs/{i}',title=f'Software Architect {i}',company='Example',location='Warsaw',description='Architecture and .NET',applyUrl=f'https://example.com/apply/{i}',status=self.statuses.get(id,'to process')))
         if p.startswith('/vacancies/') and p.endswith('/status') and self.command=='POST':
-            id=p.split('/')[2];status=json.loads(data)['status']
+            id=p.split('/')[2];payload=json.loads(data);status=payload['status']
+            if payload.get('expectedStatus') is not None and payload['expectedStatus']!=self.statuses.get(id,'to process'):return self.reply({'error':'Vacancy status changed'},409)
             if status not in ('to process','in progress','applied','rejected'):return self.reply({'error':'Invalid status'},400)
             self.statuses[id]=status
             return self.reply({'id':id,'status':status})

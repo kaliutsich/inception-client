@@ -57,7 +57,10 @@ internal static class ExtensionCapture
             if (string.IsNullOrWhiteSpace(line)) continue;
             using var json = JsonDocument.Parse(line);
             var row = json.RootElement;
-            if (row.ValueKind != JsonValueKind.Object || row.EnumerateObject().Count() != 4 ||
+            if (row.ValueKind != JsonValueKind.Object || row.EnumerateObject().Any(p => p.Name is not ("url" or "classification" or "confirmedClassification" or "text" or "applyUrl")) ||
+                row.EnumerateObject().Select(p=>p.Name).Distinct().Count()!=row.EnumerateObject().Count() ||
+                (row.TryGetProperty("applyUrl", out var apply) && apply.ValueKind != JsonValueKind.Null &&
+                    (apply.ValueKind != JsonValueKind.String || !ValidUrl(apply.GetString()))) ||
                 !row.TryGetProperty("url", out var url) || url.ValueKind != JsonValueKind.String ||
                 !ValidUrl(url.GetString()) ||
                 !row.TryGetProperty("classification", out var label) || label.ValueKind != JsonValueKind.String || label.GetString() != "Unclassified" ||

@@ -43,6 +43,7 @@ app.MapGet("/api/vacancies",(int? limit,string? after,string? status,DiscoveryAp
     var cursor=Uri.EscapeDataString(after??"");
     return d.Forward(HttpMethod.Get,$"/vacancies?limit={pageSize}&after={cursor}&status={Uri.EscapeDataString(status??"")}&summary=true",ct);
 });
+app.MapGet("/api/vacancies/{id}",(string id,DiscoveryApi d,CancellationToken ct)=>d.Forward(HttpMethod.Get,"/vacancies/"+Uri.EscapeDataString(id),ct));
 app.MapPost("/api/vacancies/{id}/status",(string id,VacancyStatusRequest input,DiscoveryApi d,CancellationToken ct)=>d.Forward(HttpMethod.Post,"/vacancies/"+Uri.EscapeDataString(id)+"/status",ct,JsonContent.Create(input)));
 app.MapGet("/api/statistics",(DiscoveryApi d,CancellationToken ct)=>d.Forward(HttpMethod.Get,"/statistics",ct));
 app.MapGet("/api/queues/lengths",(DiscoveryApi d,CancellationToken ct)=>d.Forward(HttpMethod.Get,"/queues/lengths",ct));
@@ -83,7 +84,7 @@ app.MapPost("/api/drive/import",(FileRequest input,DiscoveryApi d,DriveFiles dri
 app.MapGet("/api/model",(DiscoveryApi d,CancellationToken ct)=>d.Forward(HttpMethod.Get,"/training/model",ct));
 app.MapPost("/api/model/train",(DiscoveryApi d,CancellationToken ct)=>d.Forward(HttpMethod.Post,"/training/train",ct));
 app.Run();
-internal record VacancyStatusRequest(string Status);
+internal record VacancyStatusRequest(string Status,string? ExpectedStatus=null);
 internal record WorkerRequest(string Crawler,bool Trace=false);
 internal record SeedRequest(string Url,string Crawler="General",bool Refresh=false);
 internal record FileRequest(string Id);

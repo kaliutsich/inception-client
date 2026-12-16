@@ -107,7 +107,7 @@ async function vacancies(cursors=vacancyCursors){
     select.addEventListener('change',()=>{
       if(busy){select.value=previous;return;}
       const next=select.value;select.disabled=true;
-      run(async()=>{try{await json('/vacancies/'+encodeURIComponent(v.id)+'/status',{method:'POST',body:{status:next}});previous=next;await vacancies();return 'Vacancy status updated.';}catch(e){select.value=previous;throw e;}finally{select.disabled=false;}});
+      run(async()=>{try{await json('/vacancies/'+encodeURIComponent(v.id)+'/status',{method:'POST',body:{status:next,expectedStatus:previous}});previous=next;await vacancies();return 'Vacancy status updated.';}catch(e){select.value=previous;throw e;}finally{select.disabled=false;}});
     });
     const apply=cell(row,'');if(!externalLink(apply,v.applyUrl,'Apply'))externalLink(apply,v.url,'Original vacancy');
     if(v.contactEmail){const email=document.createElement('div');email.className='muted';email.textContent=v.contactEmail;apply.append(email);}
