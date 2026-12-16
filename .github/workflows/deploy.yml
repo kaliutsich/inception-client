@@ -107,6 +107,8 @@ jobs:
           esac
 
       - uses: docker/setup-buildx-action@v3
+        with:
+          driver: docker
 
       - name: Build Docker image on GitHub runner
         env:
