@@ -61,6 +61,7 @@ app.MapPost("/api/trace/move",(FileRequest input,DiscoveryApi d,DriveFiles drive
 app.MapGet("/api/training",(DiscoveryApi d,CancellationToken ct)=>d.Forward(HttpMethod.Get,"/training/files",ct));
 app.MapGet("/api/training/download",async (string id,DiscoveryApi d,CancellationToken ct)=>Results.File(await d.GetBytes(DiscoveryApi.Query("/training/files/download",id),ct),"application/json",Path.GetFileName(id)));
 app.MapDelete("/api/training",(string id,DiscoveryApi d,CancellationToken ct)=>d.Forward(HttpMethod.Delete,DiscoveryApi.Query("/training/files",id),ct));
+app.MapPost("/api/training/merge",(TrainingMergeRequest input,DiscoveryApi d,CancellationToken ct)=>d.Forward(HttpMethod.Post,"/training/files/merge",ct,JsonContent.Create(input)));
 app.MapPost("/api/training/upload",async (HttpRequest request,DiscoveryApi d,CancellationToken ct)=>{
     var content=await DiscoveryApi.ReadBounded(request.Body,ct);
     return Results.Bytes(await d.Import(content,ct),"application/json");
@@ -69,9 +70,11 @@ app.MapGet("/api/drive/output",(DriveFiles drive,CancellationToken ct)=>drive.Ou
 app.MapPost("/api/drive/import",(FileRequest input,DiscoveryApi d,DriveFiles drive,FileTransfers transfers,CancellationToken ct)=>transfers.Run("drive:"+input.Id,async ()=>{
     var downloaded=await drive.DownloadOutput(input.Id,ct);
     var imported=await d.Import(downloaded.Bytes,ct);
-    // Strict import rejects any unconfirmed records before persisting.
+    // Strict import still rejects unconfirmed/invalid labels before persisting.
+    // Confirmed empty-text rows are skipped; the recoverable source goes to Trash
+    // only if at least one usable record has been persisted.
     using var json=JsonDocument.Parse(imported);
-    if(json.RootElement.GetProperty("count").GetInt32()<=0||json.RootElement.GetProperty("skipped").GetInt32()!=0)throw new InvalidOperationException("Import did not accept every record; Drive file retained.");
+    if(json.RootElement.GetProperty("count").GetInt32()<=0)throw new ArgumentException("No usable training records (empty text); Drive file retained.");
     await drive.TrashOutput(input.Id,downloaded.Version,ct);
     return Results.Bytes(imported,"application/json");
 },ct));
@@ -81,6 +84,7 @@ app.Run();
 internal record WorkerRequest(string Crawler,bool Trace=false);
 internal record SeedRequest(string Url,string Crawler="General",bool Refresh=false);
 internal record FileRequest(string Id);
+internal record TrainingMergeRequest(string[] Ids);
 
 // Allow independent transfers while bounding memory usage (up to two active files).
 internal sealed class FileTransfers

@@ -68,6 +68,10 @@ class Handler(BaseHTTPRequestHandler):
         if p=='/trace/vacancy/download':return self.reply(b'{"url":"https://example.com"}\n',raw=True)
         if p=='/training/files':return self.reply([] if self.command=='GET' else {'deleted':True})
         if p=='/training/files/download':return self.reply(b'[]',raw=True)
+        if p=='/training/files/merge' and self.command=='POST':
+            ids=json.loads(data)['ids']
+            if ids!=['batch-2.json','batch-1.json']:return self.reply({'error':'Selection order lost'},400)
+            return self.reply({'targetId':ids[0],'count':3,'mergedFiles':len(ids)})
         if p=='/training/documents/import':
             assert q.get('requireConfirmed')==['true'];assert self.headers.get('Content-Type')=='application/json';assert json.loads(data)[0]['confirmedClassification']=='Architect';return self.reply({'count':1,'skipped':0})
         if p=='/training/model':return self.reply({'error':'No model'},404)

@@ -10,7 +10,13 @@ def error(path,status,**kwargs):
     except urllib.error.HTTPError as ex:assert ex.code==status,(ex.code,ex.read())
     else:raise AssertionError('Expected HTTP '+str(status))
 assert obj('/health')=={'service':'Inception.Client','status':'Healthy'}
-assert all(tab in req('/') for tab in (b'Classification',b'Workers',b'Vacancies',b'Statistics'))
+html=req('/')
+assert all(tab in html for tab in (b'Classification',b'Workers',b'Vacancies',b'Statistics',b'Training'))
+classification=html.split(b'<section id="classification"',1)[1].split(b'</section>',1)[0]
+training=html.split(b'<section id="training"',1)[1].split(b'</section>',1)[0]
+assert b'model-info' not in classification and b'training-rows' not in classification
+assert b'drive-rows' in classification and b'trace-rows' in classification
+assert training.index(b'model-info')<training.index(b'training-rows') and b'merge-training' in training
 assert b'id="token"' not in req('/')
 assert b'/api' in req('/app.js')
 assert obj('/api/workers')==[]
@@ -33,6 +39,7 @@ assert obj('/api/trace?id=worker%2Ffile.jsonl','DELETE')['deleted']
 assert obj('/api/training')==[] and req('/api/training/download?id=batch.json')==b'[]'
 assert obj('/api/training/upload','POST',[{'confirmedClassification':'Architect'}])['count']==1
 assert obj('/api/training?id=batch.json','DELETE')['deleted']
+assert obj('/api/training/merge','POST',{'ids':['batch-2.json','batch-1.json']})=={'targetId':'batch-2.json','count':3,'mergedFiles':2}
 assert obj('/api/model/train','POST')['version']=='mock'
 error('/api/model',404)
 error('/api/drive/output',409) # no real credentials in CI

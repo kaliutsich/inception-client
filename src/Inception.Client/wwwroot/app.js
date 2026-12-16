@@ -3,6 +3,8 @@ const $=id=>document.getElementById(id);
 let tab='workers',busy=false;
 const transfers=new Map(), transferred=new Set();
 let statsBusy=false;
+const selectedTraining=new Set(); // insertion order is selection order
+let mergeBusy=false,trainingLoadVersion=0;
 const transferKey=(kind,id)=>kind+':'+id;
 const vacancyPageSize=50;
 let vacancyCursors=[''],vacancyNext=null;
@@ -46,10 +48,37 @@ function transferButton(td,kind,id,title,handler,disabled=false){
 }
 async function workers(){const rows=await json('/workers');const body=clear('worker-rows',rows,7);for(const w of rows){const row=body.insertRow();cell(row,w.id,'id');cell(row,w.crawler);cell(row,w.trace?'Yes':'No');cell(row,w.status);cell(row,w.processed);cell(row,w.errors);const td=cell(row,'','actions');action(td,'Stop',async()=>{await json('/workers/'+encodeURIComponent(w.id)+'/stop',{method:'POST'});await workers();return 'Stop requested.';},w.status!=='Running');}}
 async function trace(){const rows=(await json('/trace')).filter(f=>!transferred.has(transferKey('trace',f.id)));const body=clear('trace-rows',rows,5);for(const f of rows){const row=body.insertRow();cell(row,f.id,'id');cell(row,size(f.bytes));cell(row,date(f.modifiedUtc));cell(row,f.active?'Active':'Closed');const td=cell(row,'','actions');const moving=transfers.has(transferKey('trace',f.id));action(td,'Download',()=>download('/trace/download',f.id,f.name),moving);action(td,'Delete',async()=>{if(!confirm('Delete '+f.id+' permanently?'))return 'Cancelled.';await json(query('/trace',f.id),{method:'DELETE'});await trace();return 'Deleted.';},f.active||moving);transferButton(td,'trace',f.id,'Move to Drive',async()=>{await json('/trace/move',{method:'POST',body:{id:f.id}});return 'Moved to inception/input: '+f.name;},f.active);}}
-async function training(){const rows=await json('/training');const body=clear('training-rows',rows,4);for(const f of rows){const row=body.insertRow();cell(row,f.name,'id');cell(row,size(f.bytes));cell(row,date(f.modifiedUtc));const td=cell(row,'','actions');action(td,'Download',()=>download('/training/download',f.id,f.name));action(td,'Delete',async()=>{if(!confirm('Delete training batch '+f.name+' and recalculate hostname confirmations?'))return 'Cancelled.';await json(query('/training',f.id),{method:'DELETE'});await training();return 'Deleted. Retrain to update model.';});}}
+function updateMergeSelection(){
+  const ids=[...selectedTraining];
+  $('merge-training').disabled=mergeBusy||ids.length<2;
+  $('merge-selection').textContent=ids.length?`${ids.length} selected · Target: ${ids[0]}`:'Select at least two files. The first selected file is the target.';
+  for(const checkbox of $('training-rows').querySelectorAll('input[type="checkbox"]')){
+    const index=ids.indexOf(checkbox.value);
+    checkbox.checked=index>=0;checkbox.disabled=mergeBusy;
+    checkbox.closest('td').querySelector('.selection-order').textContent=index<0?'':index===0?'Target':String(index+1);
+  }
+}
+async function training(){
+  const version=++trainingLoadVersion,rows=await json('/training');
+  if(version!==trainingLoadVersion)return;
+  const available=new Set(rows.map(f=>f.id));
+  for(const id of selectedTraining)if(!available.has(id))selectedTraining.delete(id);
+  const body=clear('training-rows',rows,5);
+  for(const f of rows){
+    const row=body.insertRow(),select=cell(row,'','training-select');
+    const label=document.createElement('label'),checkbox=document.createElement('input'),order=document.createElement('span');
+    checkbox.type='checkbox';checkbox.value=f.id;checkbox.setAttribute('aria-label','Select '+f.name);order.className='selection-order muted';
+    checkbox.addEventListener('change',()=>{if(checkbox.checked)selectedTraining.add(f.id);else selectedTraining.delete(f.id);updateMergeSelection();});
+    label.append(checkbox,order);select.append(label);
+    cell(row,f.name,'id');cell(row,size(f.bytes));cell(row,date(f.modifiedUtc));const td=cell(row,'','actions');
+    action(td,'Download',()=>download('/training/download',f.id,f.name));
+    action(td,'Delete',async()=>{if(!confirm('Delete training batch '+f.name+' and recalculate hostname confirmations?'))return 'Cancelled.';await json(query('/training',f.id),{method:'DELETE'});await training();return 'Deleted. Retrain to update model.';});
+  }
+  updateMergeSelection();
+}
 let trainingRefresh=Promise.resolve();
 function refreshTrainingAfterMove(){trainingRefresh=trainingRefresh.catch(()=>{}).then(training);return trainingRefresh;}
-async function drive(){const rows=(await json('/drive/output')).filter(f=>!transferred.has(transferKey('drive',f.id)));$('drive-status').textContent='';const body=clear('drive-rows',rows,3);for(const f of rows){const row=body.insertRow();cell(row,f.name);cell(row,size(f.bytes));const td=cell(row,'','actions');transferButton(td,'drive',f.id,'Move to training',async()=>{const result=await json('/drive/import',{method:'POST',body:{id:f.id}});refreshTrainingAfterMove().catch(e=>status('Imported; training refresh failed: '+e.message,true));return 'Imported '+result.count+' records: '+f.name;});}}
+async function drive(){const rows=(await json('/drive/output')).filter(f=>!transferred.has(transferKey('drive',f.id)));$('drive-status').textContent='';const body=clear('drive-rows',rows,3);for(const f of rows){const row=body.insertRow();cell(row,f.name);cell(row,size(f.bytes));const td=cell(row,'','actions');transferButton(td,'drive',f.id,'Move to training',async()=>{const result=await json('/drive/import',{method:'POST',body:{id:f.id}});refreshTrainingAfterMove().catch(e=>status('Imported; training refresh failed: '+e.message,true));return 'Imported '+result.count+' records, skipped '+result.skipped+': '+f.name;});}}
 async function model(){try{const m=await json('/model');$('model-info').textContent=`${m.version} · ${m.features} features · ${m.trainingCount} training / ${m.validationCount} validation · accuracy ${Number(m.validationAccuracy).toFixed(3)}`;}catch(e){if(e.message==='HTTP 404')$('model-info').textContent='No active model.';else $('model-info').textContent=e.message;}}
 // Crawled URLs and descriptions are untrusted; never inject them as HTML.
 function externalLink(parent,url,label){
@@ -75,14 +104,23 @@ async function vacancies(cursors=vacancyCursors){
   $('vacancy-page').textContent=`Page ${cursors.length} · ${visible.length} vacancies`;
   $('vacancy-prev').disabled=cursors.length<=1;$('vacancy-next').disabled=!vacancyNext;
 }
-async function refresh(){if(tab==='workers')await workers();else if(tab==='vacancies')await vacancies();else if(tab==='statistics')await statistics();else{await Promise.all([trace(),training(),model(),drive().catch(e=>{$('drive-status').textContent=e.message;clear('drive-rows',[],3);})]);}return 'Ready.';}
-function setTab(name){if(busy)return;tab=name;for(const x of ['workers','classification','vacancies','statistics']){$(x).hidden=x!==name;$(x+'-tab').setAttribute('aria-selected',String(x===name));}if(name!=='statistics')run(refresh);}
-$('workers-tab').onclick=()=>setTab('workers');$('classification-tab').onclick=()=>setTab('classification');$('vacancies-tab').onclick=()=>setTab('vacancies');$('statistics-tab').onclick=()=>setTab('statistics');$('statistics-refresh').onclick=statistics;$('connect').onclick=()=>run(refresh);
+async function refresh(){if(tab==='workers')await workers();else if(tab==='vacancies')await vacancies();else if(tab==='statistics')await statistics();else if(tab==='training')await Promise.all([model(),training()]);else{await Promise.all([trace(),drive().catch(e=>{$('drive-status').textContent=e.message;clear('drive-rows',[],3);})]);}return 'Ready.';}
+function setTab(name){if(busy)return;tab=name;for(const x of ['workers','classification','training','vacancies','statistics']){$(x).hidden=x!==name;$(x+'-tab').setAttribute('aria-selected',String(x===name));}if(name!=='statistics')run(refresh);}
+$('workers-tab').onclick=()=>setTab('workers');$('classification-tab').onclick=()=>setTab('classification');$('training-tab').onclick=()=>setTab('training');$('vacancies-tab').onclick=()=>setTab('vacancies');$('statistics-tab').onclick=()=>setTab('statistics');$('statistics-refresh').onclick=statistics;$('connect').onclick=()=>run(refresh);
 $('vacancy-prev').onclick=()=>{if(vacancyCursors.length>1)run(()=>vacancies(vacancyCursors.slice(0,-1)));};
 $('vacancy-next').onclick=()=>{if(vacancyNext)run(()=>vacancies([...vacancyCursors,vacancyNext]));};
 $('start-worker').onsubmit=e=>{e.preventDefault();run(async()=>{await json('/workers/start',{method:'POST',body:{crawler:$('worker-kind').value,trace:$('worker-trace').checked}});await workers();return 'Worker started.';});};
 $('seed').onsubmit=e=>{e.preventDefault();run(async()=>{const r=await json('/urls',{method:'POST',body:{url:$('seed-url').value,crawler:$('seed-kind').value,refresh:$('seed-refresh').checked}});return r.status||'Seed added.';});};
-$('upload').onsubmit=e=>{e.preventDefault();run(async()=>{const file=$('training-file').files[0];if(!file)throw Error('Choose a file.');if(file.size>128*1024*1024)throw Error('File exceeds 128 MiB.');const r=await json('/training/upload',{method:'POST',body:file,raw:true});$('upload').reset();await training();return 'Imported '+r.count+' records.';});};
+$('upload').onsubmit=e=>{e.preventDefault();run(async()=>{const file=$('training-file').files[0];if(!file)throw Error('Choose a file.');if(file.size>128*1024*1024)throw Error('File exceeds 128 MiB.');const r=await json('/training/upload',{method:'POST',body:file,raw:true});$('upload').reset();await training();return 'Imported '+r.count+' records, skipped '+r.skipped+'.';});};
+$('merge-training').onclick=()=>run(async()=>{
+  const ids=[...selectedTraining];if(ids.length<2)return 'Select at least two files.';
+  const button=$('merge-training');mergeBusy=true;button.classList.add('loading');button.textContent='Merging…';updateMergeSelection();
+  try{
+    const result=await json('/training/merge',{method:'POST',body:{ids}});
+    selectedTraining.clear();await training();
+    return `Merged ${result.mergedFiles} files (${result.count} records) into ${result.targetId}. Active model unchanged.`;
+  }finally{mergeBusy=false;button.classList.remove('loading');button.textContent='Merge selected';updateMergeSelection();}
+});
 $('drive-refresh').onclick=()=>run(drive);$('train').onclick=()=>run(async()=>{if(!confirm('Train and replace the active model?'))return 'Cancelled.';await json('/model/train',{method:'POST'});await model();return 'Model trained and activated.';});
 // Refresh worker state only; no automatic mutations or Drive operations.
 setInterval(()=>{if(tab==='workers'&&!busy&&!document.hidden)run(workers);},10000);
