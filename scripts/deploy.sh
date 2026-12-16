@@ -32,3 +32,6 @@ fi
 # Verify the container's actual runtime UID can write into its bind mount.
 compose exec -T app sh -ec \
   'f=$(mktemp /data/.deployment-check.XXXXXX); rm -- "$f"'
+
+# Remove dangling images after successful health and storage checks.
+sudo -n docker image prune -f
