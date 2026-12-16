@@ -38,11 +38,12 @@ app.Use(async (ctx,next)=>{
 });
 app.UseDefaultFiles();app.UseStaticFiles();
 app.MapGet("/health",()=>new{service="Inception.Client",status="Healthy"});
-app.MapGet("/api/vacancies",(int? limit,string? after,DiscoveryApi d,CancellationToken ct)=>{
+app.MapGet("/api/vacancies",(int? limit,string? after,string? status,DiscoveryApi d,CancellationToken ct)=>{
     var pageSize=Math.Clamp(limit??51,1,101);
     var cursor=Uri.EscapeDataString(after??"");
-    return d.Forward(HttpMethod.Get,$"/vacancies?limit={pageSize}&after={cursor}",ct);
+    return d.Forward(HttpMethod.Get,$"/vacancies?limit={pageSize}&after={cursor}&status={Uri.EscapeDataString(status??"")}&summary=true",ct);
 });
+app.MapPost("/api/vacancies/{id}/status",(string id,VacancyStatusRequest input,DiscoveryApi d,CancellationToken ct)=>d.Forward(HttpMethod.Post,"/vacancies/"+Uri.EscapeDataString(id)+"/status",ct,JsonContent.Create(input)));
 app.MapGet("/api/statistics",(DiscoveryApi d,CancellationToken ct)=>d.Forward(HttpMethod.Get,"/statistics",ct));
 app.MapGet("/api/queues/lengths",(DiscoveryApi d,CancellationToken ct)=>d.Forward(HttpMethod.Get,"/queues/lengths",ct));
 app.MapGet("/api/workers",(DiscoveryApi d,CancellationToken ct)=>d.Forward(HttpMethod.Get,"/workers",ct));
@@ -82,6 +83,7 @@ app.MapPost("/api/drive/import",(FileRequest input,DiscoveryApi d,DriveFiles dri
 app.MapGet("/api/model",(DiscoveryApi d,CancellationToken ct)=>d.Forward(HttpMethod.Get,"/training/model",ct));
 app.MapPost("/api/model/train",(DiscoveryApi d,CancellationToken ct)=>d.Forward(HttpMethod.Post,"/training/train",ct));
 app.Run();
+internal record VacancyStatusRequest(string Status);
 internal record WorkerRequest(string Crawler,bool Trace=false);
 internal record SeedRequest(string Url,string Crawler="General",bool Refresh=false);
 internal record FileRequest(string Id);

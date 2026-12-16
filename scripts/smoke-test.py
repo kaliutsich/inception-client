@@ -30,6 +30,14 @@ assert page[49]['id']=='050' and page[49]['location']=='Warsaw'
 next_page=obj('/api/vacancies?limit=51&after=050')
 assert [v['id'] for v in next_page]==['051','052','053']
 assert obj('/api/vacancies?after=053')==[]
+assert 'description' not in page[0] and page[0]['status']=='to process'
+assert obj('/api/vacancies/050/status','POST',{'status':'applied'})['status']=='applied'
+assert [v['id'] for v in obj('/api/vacancies?status=applied&limit=1')]==['050']
+assert obj('/api/vacancies?status=applied&after=050')==[]
+assert '050' not in [v['id'] for v in obj('/api/vacancies?status=to%20process&limit=101')]
+error('/api/vacancies/050/status',400,method='POST',data={'status':'invalid'})
+vacancy_html=html.split(b'<section id="vacancies"',1)[1].split(b'</section>',1)[0]
+assert b'Title / description' not in vacancy_html and all(x in vacancy_html for x in (b'vacancy-filter',b'vacancy-page-size',b'vacancy-prev',b'vacancy-next'))
 assert obj('/api/workers/start','POST',{'crawler':'Vacancy','trace':True})['trace']
 assert obj('/api/workers/test/stop','POST')['status']=='Stopping'
 assert obj('/api/urls','POST',{'url':'https://example.com','crawler':'General'})['status']=='Queued'

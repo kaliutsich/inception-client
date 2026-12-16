@@ -34,7 +34,8 @@
 <section id="vacancies" aria-labelledby="vacancies-tab" hidden>
 <h2>Suitable vacancies</h2>
 <p class="muted">Vacancies accepted by Discovery for your profile and preferences. Results are not re-assessed by the Client.</p>
-<div class="table-wrap"><table><thead><tr><th>Title / description</th><th>Company</th><th>Location</th><th>Application</th></tr></thead><tbody id="vacancy-rows"></tbody></table></div>
+<div class="toolbar"><label>Status <select id="vacancy-filter"><option value="">All</option><option value="to process">To process</option><option value="in progress">In progress</option><option value="applied">Applied</option><option value="rejected">Rejected</option></select></label><label>Per page <select id="vacancy-page-size"><option value="25">25</option><option value="50" selected>50</option><option value="100">100</option></select></label></div>
+<div class="table-wrap"><table><thead><tr><th>Title</th><th>Company</th><th>Location</th><th>Status</th><th>Application</th></tr></thead><tbody id="vacancy-rows"></tbody></table></div>
 <div class="toolbar"><button id="vacancy-prev" type="button" disabled>Previous</button><span id="vacancy-page" class="muted" aria-live="polite">Page 1</span><button id="vacancy-next" type="button" disabled>Next</button></div>
 </section>
 <section id="statistics" aria-labelledby="statistics-tab" hidden>

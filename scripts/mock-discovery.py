@@ -3,6 +3,7 @@ import json
 from urllib.parse import urlparse, parse_qs
 class Handler(BaseHTTPRequestHandler):
     MAX_BODY = 128 * 1024 * 1024
+    statuses = {}
 
     def read_exact(self, size):
         data = self.rfile.read(size)
@@ -53,7 +54,16 @@ class Handler(BaseHTTPRequestHandler):
             after=q.get('after',[''])[0]
             limit=int(q.get('limit',['100'])[0])
             rows=[dict(id=f'{i:03d}',url=f'https://example.com/jobs/{i}',title=f'Software Architect {i}',company='Example',location='Warsaw',description='Architecture and .NET',applyUrl=f'https://example.com/apply/{i}',contactEmail=None) for i in range(1,54)]
-            return self.reply([v for v in rows if v['id']>after][:limit])
+            status=q.get('status',[''])[0]
+            for v in rows:
+                v['status']=self.statuses.get(v['id'],'to process')
+                if q.get('summary')==['true']:v.pop('description',None)
+            return self.reply([v for v in rows if v['id']>after and (not status or v['status']==status)][:limit])
+        if p.startswith('/vacancies/') and p.endswith('/status') and self.command=='POST':
+            id=p.split('/')[2];status=json.loads(data)['status']
+            if status not in ('to process','in progress','applied','rejected'):return self.reply({'error':'Invalid status'},400)
+            self.statuses[id]=status
+            return self.reply({'id':id,'status':status})
         if p=='/statistics' and self.command=='GET':return self.reply({'general':123456,'vacancy':42,'uniqueHostnames':321})
         if p=='/queues/lengths' and self.command=='GET':return self.reply({'general':123456,'vacancy':42})
         if p=='/workers' and self.command=='GET':return self.reply([])

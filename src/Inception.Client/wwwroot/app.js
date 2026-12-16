@@ -6,8 +6,10 @@ let statsBusy=false;
 const selectedTraining=new Set(); // insertion order is selection order
 let mergeBusy=false,trainingLoadVersion=0;
 const transferKey=(kind,id)=>kind+':'+id;
-const vacancyPageSize=50;
-let vacancyCursors=[''],vacancyNext=null;
+let vacancyPageSize=50;
+let vacancyCursors=[''],vacancyNext=null,vacancyFilter='';
+const vacancyStatuses=['to process','in progress','applied','rejected'];
+const statusLabel=s=>s[0].toUpperCase()+s.slice(1);
 function status(message,error=false){$('status').textContent=message;$('status').classList.toggle('error',error);}
 async function request(path,{method='GET',body,raw=false}={}){
   const headers={};
@@ -79,7 +81,7 @@ async function training(){
 let trainingRefresh=Promise.resolve();
 function refreshTrainingAfterMove(){trainingRefresh=trainingRefresh.catch(()=>{}).then(training);return trainingRefresh;}
 async function drive(){const rows=(await json('/drive/output')).filter(f=>!transferred.has(transferKey('drive',f.id)));$('drive-status').textContent='';const body=clear('drive-rows',rows,3);for(const f of rows){const row=body.insertRow();cell(row,f.name);cell(row,size(f.bytes));const td=cell(row,'','actions');transferButton(td,'drive',f.id,'Move to training',async()=>{const result=await json('/drive/import',{method:'POST',body:{id:f.id}});refreshTrainingAfterMove().catch(e=>status('Imported; training refresh failed: '+e.message,true));return 'Imported '+result.count+' records, skipped '+result.skipped+': '+f.name;});}}
-async function model(){try{const m=await json('/model');$('model-info').textContent=`${m.version} · ${m.features} features · ${m.trainingCount} training / ${m.validationCount} validation · accuracy ${Number(m.validationAccuracy).toFixed(3)}`;}catch(e){if(e.message==='HTTP 404')$('model-info').textContent='No active model.';else $('model-info').textContent=e.message;}}
+async function model(){try{const m=await json('/model');$('model-info').textContent=`${m.version} · ${m.features} features · ${m.trainingCount} training / ${m.validationCount} validation · accuracy ${m.validationCount?Number(m.validationAccuracy).toFixed(3):"not measured"} · classes ${(m.labels||[]).join(", ")}`;}catch(e){if(e.message==='HTTP 404')$('model-info').textContent='No active model.';else $('model-info').textContent=e.message;}}
 // Crawled URLs and descriptions are untrusted; never inject them as HTML.
 function externalLink(parent,url,label){
   if(!url)return false;
@@ -89,14 +91,24 @@ function externalLink(parent,url,label){
 }
 async function vacancies(cursors=vacancyCursors){
   const after=cursors[cursors.length-1];
-  const rows=await json('/vacancies?limit='+(vacancyPageSize+1)+'&after='+encodeURIComponent(after));
-  const visible=rows.slice(0,vacancyPageSize);const body=clear('vacancy-rows',visible,4);
-  if(!visible.length)body.rows[0].cells[0].textContent='No suitable vacancies saved yet.';
+  const rows=await json('/vacancies?limit='+(vacancyPageSize+1)+'&after='+encodeURIComponent(after)+'&status='+encodeURIComponent(vacancyFilter));
+  const visible=rows.slice(0,vacancyPageSize);
+  if(!visible.length&&cursors.length>1)return vacancies(cursors.slice(0,-1));
+  const body=clear('vacancy-rows',visible,5);
+  if(!visible.length)body.rows[0].cells[0].textContent='No vacancies for this status.';
   for(const v of visible){
     const row=body.insertRow(),title=cell(row,'');
     if(!externalLink(title,v.url,v.title||v.url||'Untitled vacancy'))title.textContent=v.title||'Untitled vacancy';
-    if(v.description){const details=document.createElement('details'),summary=document.createElement('summary'),description=document.createElement('p');summary.textContent='Description';description.textContent=v.description;description.className='vacancy-description';details.append(summary,description);title.append(details);}
-    cell(row,v.company);cell(row,v.location);
+    cell(row,v.company||'—');cell(row,v.location||'—');
+    const state=cell(row,''),select=document.createElement('select');
+    select.setAttribute('aria-label','Status for '+(v.title||v.id));
+    for(const value of vacancyStatuses){const option=document.createElement('option');option.value=value;option.textContent=statusLabel(value);select.append(option);}
+    let previous=v.status||'to process';select.value=previous;state.append(select);
+    select.addEventListener('change',()=>{
+      if(busy){select.value=previous;return;}
+      const next=select.value;select.disabled=true;
+      run(async()=>{try{await json('/vacancies/'+encodeURIComponent(v.id)+'/status',{method:'POST',body:{status:next}});previous=next;await vacancies();return 'Vacancy status updated.';}catch(e){select.value=previous;throw e;}finally{select.disabled=false;}});
+    });
     const apply=cell(row,'');if(!externalLink(apply,v.applyUrl,'Apply'))externalLink(apply,v.url,'Original vacancy');
     if(v.contactEmail){const email=document.createElement('div');email.className='muted';email.textContent=v.contactEmail;apply.append(email);}
   }
@@ -107,6 +119,8 @@ async function vacancies(cursors=vacancyCursors){
 async function refresh(){if(tab==='workers')await workers();else if(tab==='vacancies')await vacancies();else if(tab==='statistics')await statistics();else if(tab==='training')await Promise.all([model(),training()]);else{await Promise.all([trace(),drive().catch(e=>{$('drive-status').textContent=e.message;clear('drive-rows',[],3);})]);}return 'Ready.';}
 function setTab(name){if(busy)return;tab=name;for(const x of ['workers','classification','training','vacancies','statistics']){$(x).hidden=x!==name;$(x+'-tab').setAttribute('aria-selected',String(x===name));}if(name!=='statistics')run(refresh);}
 $('workers-tab').onclick=()=>setTab('workers');$('classification-tab').onclick=()=>setTab('classification');$('training-tab').onclick=()=>setTab('training');$('vacancies-tab').onclick=()=>setTab('vacancies');$('statistics-tab').onclick=()=>setTab('statistics');$('statistics-refresh').onclick=statistics;$('connect').onclick=()=>run(refresh);
+$('vacancy-filter').onchange=()=>{const control=$('vacancy-filter');if(busy){control.value=vacancyFilter;return;}const before=vacancyFilter;vacancyFilter=control.value;run(async()=>{try{await vacancies(['']);}catch(e){vacancyFilter=before;control.value=before;throw e;}});};
+$('vacancy-page-size').onchange=()=>{const control=$('vacancy-page-size');if(busy){control.value=String(vacancyPageSize);return;}const before=vacancyPageSize;vacancyPageSize=Number(control.value);run(async()=>{try{await vacancies(['']);}catch(e){vacancyPageSize=before;control.value=String(before);throw e;}});};
 $('vacancy-prev').onclick=()=>{if(vacancyCursors.length>1)run(()=>vacancies(vacancyCursors.slice(0,-1)));};
 $('vacancy-next').onclick=()=>{if(vacancyNext)run(()=>vacancies([...vacancyCursors,vacancyNext]));};
 $('start-worker').onsubmit=e=>{e.preventDefault();run(async()=>{await json('/workers/start',{method:'POST',body:{crawler:$('worker-kind').value,trace:$('worker-trace').checked}});await workers();return 'Worker started.';});};
