@@ -23,8 +23,8 @@ app.Use(async (ctx,next)=>{
         // browser mutations, while allowing same-origin UI and CLI requests.
         if(!HttpMethods.IsGet(ctx.Request.Method)&&!HttpMethods.IsHead(ctx.Request.Method)&&!HttpMethods.IsOptions(ctx.Request.Method)){
             var origin=ctx.Request.Headers["Origin"].ToString();
-            if(string.Equals(ctx.Request.Headers["Sec-Fetch-Site"].ToString(),"cross-site",StringComparison.OrdinalIgnoreCase)||
-               (origin.Length>0&&!string.Equals(origin,$"{ctx.Request.Scheme}://{ctx.Request.Host}",StringComparison.OrdinalIgnoreCase))){
+            if(!ExtensionCapture.Allowed(ctx.Request) && (string.Equals(ctx.Request.Headers["Sec-Fetch-Site"].ToString(),"cross-site",StringComparison.OrdinalIgnoreCase)||
+               (origin.Length>0&&!string.Equals(origin,$"{ctx.Request.Scheme}://{ctx.Request.Host}",StringComparison.OrdinalIgnoreCase)))){
                 ctx.Response.StatusCode=403;return;
             }
         }
@@ -66,6 +66,7 @@ app.MapPost("/api/training/upload",async (HttpRequest request,DiscoveryApi d,Can
     var content=await DiscoveryApi.ReadBounded(request.Body,ct);
     return Results.Bytes(await d.Import(content,ct),"application/json");
 });
+app.MapPost("/api/extension/upload",(HttpRequest request,string? batchId,DriveFiles drive,FileTransfers transfers,CancellationToken ct)=>ExtensionCapture.Upload(request,batchId,drive,transfers,ct));
 app.MapGet("/api/drive/output",(DriveFiles drive,CancellationToken ct)=>drive.Output(ct));
 app.MapPost("/api/drive/import",(FileRequest input,DiscoveryApi d,DriveFiles drive,FileTransfers transfers,CancellationToken ct)=>transfers.Run("drive:"+input.Id,async ()=>{
     var downloaded=await drive.DownloadOutput(input.Id,ct);

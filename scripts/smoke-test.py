@@ -44,3 +44,22 @@ assert obj('/api/model/train','POST')['version']=='mock'
 error('/api/model',404)
 error('/api/drive/output',409) # no real credentials in CI
 print('Client static UI, token-free management, vacancy pagination and Discovery proxy tests passed')
+
+# Extension endpoint: reject arbitrary origins and malformed captures, while a
+# real extension-origin request reaches the Drive integration (no credentials in CI).
+from uuid import uuid4
+path='/api/extension/upload?batchId='+str(uuid4())
+headers={'Content-Type':'application/x-ndjson','X-Inception-Extension':'1','Origin':'chrome-extension://'+'a'*32}
+valid=json.dumps({'url':'https://example.com/job/1','classification':'Unclassified','confirmedClassification':None,'text':'Visible .NET job description'}).encode()+b'\n'
+def extension_error(status,body=valid,extra=None,url=path):
+    try:
+        urllib.request.urlopen(urllib.request.Request(BASE+url,data=body,headers=dict(headers,**(extra or {})),method='POST'),timeout=30)
+    except urllib.error.HTTPError as ex:assert ex.code==status,(ex.code,ex.read())
+    else:raise AssertionError('Expected HTTP '+str(status))
+extension_error(403,extra={'Origin':'https://untrusted.example'})
+extension_error(403,extra={'X-Inception-Extension':''})
+extension_error(400,body=b'not JSON\n')
+extension_error(400,body=valid.replace(b'Visible .NET job description',b' '))
+extension_error(400,url='/api/extension/upload?batchId=invalid')
+extension_error(409) # valid payload reaches native Google Drive service
+print('Extension upload endpoint validation passed')
