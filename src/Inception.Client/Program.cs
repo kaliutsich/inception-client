@@ -42,6 +42,7 @@ app.MapGet("/api/vacancies",(int? limit,string? after,DiscoveryApi d,Cancellatio
     var cursor=Uri.EscapeDataString(after??"");
     return d.Forward(HttpMethod.Get,$"/vacancies?limit={pageSize}&after={cursor}",ct);
 });
+app.MapGet("/api/queues/lengths",(DiscoveryApi d,CancellationToken ct)=>d.Forward(HttpMethod.Get,"/queues/lengths",ct));
 app.MapGet("/api/workers",(DiscoveryApi d,CancellationToken ct)=>d.Forward(HttpMethod.Get,"/workers",ct));
 app.MapPost("/api/workers/start",(WorkerRequest input,DiscoveryApi d,CancellationToken ct)=>d.Forward(HttpMethod.Post,"/workers/start",ct,JsonContent.Create(input)));
 app.MapPost("/api/workers/{id}/stop",(string id,DiscoveryApi d,CancellationToken ct)=>d.Forward(HttpMethod.Post,"/workers/"+Uri.EscapeDataString(id)+"/stop",ct));

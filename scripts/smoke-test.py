@@ -14,6 +14,8 @@ assert all(tab in req('/') for tab in (b'Classification',b'Workers',b'Vacancies'
 assert b'id="token"' not in req('/')
 assert b'/api' in req('/app.js')
 assert obj('/api/workers')==[]
+assert obj('/api/queues/lengths')=={'general':123456,'vacancy':42}
+assert all(x in req('/') for x in (b'general-queue-length',b'vacancy-queue-length'))
 error('/api/workers/start',403,method='POST',data={'crawler':'General'},headers={'Origin':'https://other.example'})
 page=obj('/api/vacancies?limit=51')
 assert len(page)==51 and page[0]['title']=='Software Architect 1'

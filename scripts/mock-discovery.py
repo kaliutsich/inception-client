@@ -54,6 +54,7 @@ class Handler(BaseHTTPRequestHandler):
             limit=int(q.get('limit',['100'])[0])
             rows=[dict(id=f'{i:03d}',url=f'https://example.com/jobs/{i}',title=f'Software Architect {i}',company='Example',location='Warsaw',description='Architecture and .NET',applyUrl=f'https://example.com/apply/{i}',contactEmail=None) for i in range(1,54)]
             return self.reply([v for v in rows if v['id']>after][:limit])
+        if p=='/queues/lengths' and self.command=='GET':return self.reply({'general':123456,'vacancy':42})
         if p=='/workers' and self.command=='GET':return self.reply([])
         if p=='/workers/start':
             try:
