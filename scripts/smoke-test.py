@@ -10,12 +10,13 @@ def error(path,status,**kwargs):
     except urllib.error.HTTPError as ex:assert ex.code==status,(ex.code,ex.read())
     else:raise AssertionError('Expected HTTP '+str(status))
 assert obj('/health')=={'service':'Inception.Client','status':'Healthy'}
-assert all(tab in req('/') for tab in (b'Classification',b'Workers',b'Vacancies'))
+assert all(tab in req('/') for tab in (b'Classification',b'Workers',b'Vacancies',b'Statistics'))
 assert b'id="token"' not in req('/')
 assert b'/api' in req('/app.js')
 assert obj('/api/workers')==[]
 assert obj('/api/queues/lengths')=={'general':123456,'vacancy':42}
-assert all(x in req('/') for x in (b'general-queue-length',b'vacancy-queue-length'))
+assert obj('/api/statistics')=={'general':123456,'vacancy':42,'uniqueHostnames':321}
+assert all(x in req('/') for x in (b'general-queue-length',b'vacancy-queue-length',b'unique-hostnames',b'statistics-refresh'))
 error('/api/workers/start',403,method='POST',data={'crawler':'General'},headers={'Origin':'https://other.example'})
 page=obj('/api/vacancies?limit=51')
 assert len(page)==51 and page[0]['title']=='Software Architect 1'

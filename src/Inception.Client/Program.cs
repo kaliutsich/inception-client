@@ -10,6 +10,7 @@ builder.Configuration.AddJsonFile(Path.Combine(local,"settings.json"),optional:t
 builder.Configuration.AddEnvironmentVariables();
 builder.WebHost.ConfigureKestrel(o=>o.Limits.MaxRequestBodySize=DiscoveryApi.MaxBytes);
 builder.Services.AddSingleton(new DriveFiles(root));
+builder.Services.AddSingleton<FileTransfers>();
 builder.Services.AddHttpClient<DiscoveryApi>(c=>{c.Timeout=TimeSpan.FromMinutes(15);}).ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler{AllowAutoRedirect=false,UseProxy=false});
 var app=builder.Build();
 app.Use(async (ctx,next)=>{
@@ -42,6 +43,7 @@ app.MapGet("/api/vacancies",(int? limit,string? after,DiscoveryApi d,Cancellatio
     var cursor=Uri.EscapeDataString(after??"");
     return d.Forward(HttpMethod.Get,$"/vacancies?limit={pageSize}&after={cursor}",ct);
 });
+app.MapGet("/api/statistics",(DiscoveryApi d,CancellationToken ct)=>d.Forward(HttpMethod.Get,"/statistics",ct));
 app.MapGet("/api/queues/lengths",(DiscoveryApi d,CancellationToken ct)=>d.Forward(HttpMethod.Get,"/queues/lengths",ct));
 app.MapGet("/api/workers",(DiscoveryApi d,CancellationToken ct)=>d.Forward(HttpMethod.Get,"/workers",ct));
 app.MapPost("/api/workers/start",(WorkerRequest input,DiscoveryApi d,CancellationToken ct)=>d.Forward(HttpMethod.Post,"/workers/start",ct,JsonContent.Create(input)));
@@ -50,12 +52,12 @@ app.MapPost("/api/urls",(SeedRequest input,DiscoveryApi d,CancellationToken ct)=
 app.MapGet("/api/trace",(DiscoveryApi d,CancellationToken ct)=>d.Forward(HttpMethod.Get,"/trace/vacancy/files",ct));
 app.MapGet("/api/trace/download",async (string id,DiscoveryApi d,CancellationToken ct)=>Results.File(await d.GetBytes(DiscoveryApi.Query("/trace/vacancy/download",id),ct),"application/x-ndjson",Path.GetFileName(id)));
 app.MapDelete("/api/trace",(string id,DiscoveryApi d,CancellationToken ct)=>d.Forward(HttpMethod.Delete,DiscoveryApi.Query("/trace/vacancy/files",id),ct));
-app.MapPost("/api/trace/move",async (FileRequest input,DiscoveryApi d,DriveFiles drive,CancellationToken ct)=>{
+app.MapPost("/api/trace/move",(FileRequest input,DiscoveryApi d,DriveFiles drive,FileTransfers transfers,CancellationToken ct)=>transfers.Run("trace:"+input.Id,async ()=>{
     var data=await d.GetBytes(DiscoveryApi.Query("/trace/vacancy/download",input.Id)+"&closed=true",ct);
     var result=await drive.UploadTrace(input.Id.Replace('/','_'),data,ct);
     await d.GetBytes(DiscoveryApi.Query("/trace/vacancy/files",input.Id),ct,HttpMethod.Delete);
     return Results.Ok(new{moved=true,driveId=result});
-});
+},ct));
 app.MapGet("/api/training",(DiscoveryApi d,CancellationToken ct)=>d.Forward(HttpMethod.Get,"/training/files",ct));
 app.MapGet("/api/training/download",async (string id,DiscoveryApi d,CancellationToken ct)=>Results.File(await d.GetBytes(DiscoveryApi.Query("/training/files/download",id),ct),"application/json",Path.GetFileName(id)));
 app.MapDelete("/api/training",(string id,DiscoveryApi d,CancellationToken ct)=>d.Forward(HttpMethod.Delete,DiscoveryApi.Query("/training/files",id),ct));
@@ -64,7 +66,7 @@ app.MapPost("/api/training/upload",async (HttpRequest request,DiscoveryApi d,Can
     return Results.Bytes(await d.Import(content,ct),"application/json");
 });
 app.MapGet("/api/drive/output",(DriveFiles drive,CancellationToken ct)=>drive.Output(ct));
-app.MapPost("/api/drive/import",async (FileRequest input,DiscoveryApi d,DriveFiles drive,CancellationToken ct)=>{
+app.MapPost("/api/drive/import",(FileRequest input,DiscoveryApi d,DriveFiles drive,FileTransfers transfers,CancellationToken ct)=>transfers.Run("drive:"+input.Id,async ()=>{
     var downloaded=await drive.DownloadOutput(input.Id,ct);
     var imported=await d.Import(downloaded.Bytes,ct);
     // Strict import rejects any unconfirmed records before persisting.
@@ -72,10 +74,24 @@ app.MapPost("/api/drive/import",async (FileRequest input,DiscoveryApi d,DriveFil
     if(json.RootElement.GetProperty("count").GetInt32()<=0||json.RootElement.GetProperty("skipped").GetInt32()!=0)throw new InvalidOperationException("Import did not accept every record; Drive file retained.");
     await drive.TrashOutput(input.Id,downloaded.Version,ct);
     return Results.Bytes(imported,"application/json");
-});
+},ct));
 app.MapGet("/api/model",(DiscoveryApi d,CancellationToken ct)=>d.Forward(HttpMethod.Get,"/training/model",ct));
 app.MapPost("/api/model/train",(DiscoveryApi d,CancellationToken ct)=>d.Forward(HttpMethod.Post,"/training/train",ct));
 app.Run();
 internal record WorkerRequest(string Crawler,bool Trace=false);
 internal record SeedRequest(string Url,string Crawler="General",bool Refresh=false);
 internal record FileRequest(string Id);
+
+// Allow independent transfers while bounding memory usage (up to two active files).
+internal sealed class FileTransfers
+{
+    private readonly SemaphoreSlim slots=new(2,2);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string,byte> active=new(StringComparer.Ordinal);
+    public async Task<IResult> Run(string key,Func<Task<IResult>> work,CancellationToken ct)
+    {
+        if(!active.TryAdd(key,0))throw new InvalidOperationException("This file is already being moved.");
+        bool acquired=false;
+        try{await slots.WaitAsync(ct);acquired=true;return await work();}
+        finally{if(acquired)slots.Release();active.TryRemove(key,out _);}
+    }
+}

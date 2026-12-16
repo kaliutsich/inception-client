@@ -3,3 +3,5 @@
 .vacancy-description{white-space:pre-wrap;max-width:65ch;font-size:14px}#vacancies details{margin-top:7px}#vacancies summary{cursor:pointer;color:#586475;font-size:13px}#vacancies a{color:#24496e}#vacancies td{vertical-align:top}
 
 .queue-lengths{align-items:center;gap:14px}.queue-lengths>span:not(.muted){border:1px solid #d6dde5;border-radius:4px;background:white;padding:8px 12px}.queue-lengths strong{font-variant-numeric:tabular-nums}
+
+button.loading::before{content:"";display:inline-block;width:.8em;height:.8em;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;margin-right:6px;vertical-align:-1px;animation:transfer-spin .8s linear infinite}@keyframes transfer-spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){button.loading::before{animation:none}}

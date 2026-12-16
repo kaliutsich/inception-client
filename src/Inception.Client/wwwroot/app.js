@@ -1,6 +1,9 @@
 'use strict';
 const $=id=>document.getElementById(id);
 let tab='workers',busy=false;
+const transfers=new Map(), transferred=new Set();
+let statsBusy=false;
+const transferKey=(kind,id)=>kind+':'+id;
 const vacancyPageSize=50;
 let vacancyCursors=[''],vacancyNext=null;
 function status(message,error=false){$('status').textContent=message;$('status').classList.toggle('error',error);}
@@ -20,14 +23,33 @@ function action(td,title,handler,disabled=false){const b=document.createElement(
 function clear(id,rows,cols){const tbody=$(id);tbody.replaceChildren();if(!rows.length){const td=cell(tbody.insertRow(),'No records');td.colSpan=cols;}return tbody;}
 async function run(fn){if(busy)return;busy=true;status('Working…');try{const message=await fn();status(message||'Ready.');}catch(e){status(e.message,true);}finally{busy=false;}}
 async function download(path,id,name){const blob=await (await request(query(path,id))).blob();const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);}
-async function queueLengths(){
-  try{const counts=await json('/queues/lengths');$('general-queue-length').textContent=counts.general.toLocaleString();$('vacancy-queue-length').textContent=counts.vacancy.toLocaleString();}
-  catch(e){$('general-queue-length').textContent='Unavailable';$('vacancy-queue-length').textContent='Unavailable';throw e;}
+async function statistics(){
+  if(statsBusy)return;statsBusy=true;const button=$('statistics-refresh');button.disabled=true;
+  try{const counts=await json('/statistics');$('general-queue-length').textContent=counts.general.toLocaleString();$('vacancy-queue-length').textContent=counts.vacancy.toLocaleString();$('unique-hostnames').textContent=counts.uniqueHostnames.toLocaleString();$('statistics-time').textContent='Updated '+new Date().toLocaleString();}
+  catch(e){$('statistics-time').textContent='Refresh failed: '+e.message;}
+  finally{statsBusy=false;button.disabled=false;}
 }
-async function workers(){const [rows]=await Promise.all([json('/workers'),queueLengths().catch(()=>{})]);const body=clear('worker-rows',rows,7);for(const w of rows){const row=body.insertRow();cell(row,w.id,'id');cell(row,w.crawler);cell(row,w.trace?'Yes':'No');cell(row,w.status);cell(row,w.processed);cell(row,w.errors);const td=cell(row,'','actions');action(td,'Stop',async()=>{await json('/workers/'+encodeURIComponent(w.id)+'/stop',{method:'POST'});await workers();return 'Stop requested.';},w.status!=='Running');}}
-async function trace(){const rows=await json('/trace');const body=clear('trace-rows',rows,5);for(const f of rows){const row=body.insertRow();cell(row,f.id,'id');cell(row,size(f.bytes));cell(row,date(f.modifiedUtc));cell(row,f.active?'Active':'Closed');const td=cell(row,'','actions');action(td,'Download',()=>download('/trace/download',f.id,f.name));action(td,'Move to Drive',async()=>{if(!confirm('Move '+f.id+' to Google Drive?'))return 'Cancelled.';await json('/trace/move',{method:'POST',body:{id:f.id}});await trace();return 'Moved to inception/input.';},f.active);action(td,'Delete',async()=>{if(!confirm('Delete '+f.id+' permanently?'))return 'Cancelled.';await json(query('/trace',f.id),{method:'DELETE'});await trace();return 'Deleted.';},f.active);}}
+// Transfers bypass the global UI busy flag. Each file has an independent state,
+// including if the user switches tabs or refreshes the list during its transfer.
+function transferButton(td,kind,id,title,handler,disabled=false){
+  const key=transferKey(kind,id),button=document.createElement('button');button.type='button';button.textContent=title;td.append(button);
+  const row=td.parentElement;row.dataset.transferKey=key;
+  function pending(){button.disabled=true;button.classList.add('loading');button.textContent='Moving…';button.setAttribute('aria-busy','true');for(const b of td.querySelectorAll('button'))b.disabled=true;}
+  if(transfers.has(key))pending();else button.disabled=disabled;
+  button.addEventListener('click',async()=>{
+    if(transfers.has(key)||transferred.has(key)||disabled)return;
+    transfers.set(key,true);pending();
+    try{const message=await handler();transferred.add(key);for(const r of document.querySelectorAll('tr[data-transfer-key]'))if(r.dataset.transferKey===key)r.remove();status(message||'Moved.');}
+    catch(e){status(e.message,true);}
+    finally{transfers.delete(key);if(!transferred.has(key)){for(const r of document.querySelectorAll('tr[data-transfer-key]'))if(r.dataset.transferKey===key){for(const b of r.querySelectorAll('button'))b.disabled=false;const moving=r.querySelector('button.loading');if(moving){moving.classList.remove('loading');moving.removeAttribute('aria-busy');moving.textContent=title;}}}}
+  });
+}
+async function workers(){const rows=await json('/workers');const body=clear('worker-rows',rows,7);for(const w of rows){const row=body.insertRow();cell(row,w.id,'id');cell(row,w.crawler);cell(row,w.trace?'Yes':'No');cell(row,w.status);cell(row,w.processed);cell(row,w.errors);const td=cell(row,'','actions');action(td,'Stop',async()=>{await json('/workers/'+encodeURIComponent(w.id)+'/stop',{method:'POST'});await workers();return 'Stop requested.';},w.status!=='Running');}}
+async function trace(){const rows=(await json('/trace')).filter(f=>!transferred.has(transferKey('trace',f.id)));const body=clear('trace-rows',rows,5);for(const f of rows){const row=body.insertRow();cell(row,f.id,'id');cell(row,size(f.bytes));cell(row,date(f.modifiedUtc));cell(row,f.active?'Active':'Closed');const td=cell(row,'','actions');const moving=transfers.has(transferKey('trace',f.id));action(td,'Download',()=>download('/trace/download',f.id,f.name),moving);action(td,'Delete',async()=>{if(!confirm('Delete '+f.id+' permanently?'))return 'Cancelled.';await json(query('/trace',f.id),{method:'DELETE'});await trace();return 'Deleted.';},f.active||moving);transferButton(td,'trace',f.id,'Move to Drive',async()=>{await json('/trace/move',{method:'POST',body:{id:f.id}});return 'Moved to inception/input: '+f.name;},f.active);}}
 async function training(){const rows=await json('/training');const body=clear('training-rows',rows,4);for(const f of rows){const row=body.insertRow();cell(row,f.name,'id');cell(row,size(f.bytes));cell(row,date(f.modifiedUtc));const td=cell(row,'','actions');action(td,'Download',()=>download('/training/download',f.id,f.name));action(td,'Delete',async()=>{if(!confirm('Delete training batch '+f.name+' and recalculate hostname confirmations?'))return 'Cancelled.';await json(query('/training',f.id),{method:'DELETE'});await training();return 'Deleted. Retrain to update model.';});}}
-async function drive(){const rows=await json('/drive/output');$('drive-status').textContent='';const body=clear('drive-rows',rows,3);for(const f of rows){const row=body.insertRow();cell(row,f.name);cell(row,size(f.bytes));const td=cell(row,'','actions');action(td,'Move to training',async()=>{if(!confirm('Import '+f.name+' and move its Drive source to trash?'))return 'Cancelled.';const result=await json('/drive/import',{method:'POST',body:{id:f.id}});await training();await drive();return 'Imported '+result.count+' records.';});}}
+let trainingRefresh=Promise.resolve();
+function refreshTrainingAfterMove(){trainingRefresh=trainingRefresh.catch(()=>{}).then(training);return trainingRefresh;}
+async function drive(){const rows=(await json('/drive/output')).filter(f=>!transferred.has(transferKey('drive',f.id)));$('drive-status').textContent='';const body=clear('drive-rows',rows,3);for(const f of rows){const row=body.insertRow();cell(row,f.name);cell(row,size(f.bytes));const td=cell(row,'','actions');transferButton(td,'drive',f.id,'Move to training',async()=>{const result=await json('/drive/import',{method:'POST',body:{id:f.id}});refreshTrainingAfterMove().catch(e=>status('Imported; training refresh failed: '+e.message,true));return 'Imported '+result.count+' records: '+f.name;});}}
 async function model(){try{const m=await json('/model');$('model-info').textContent=`${m.version} · ${m.features} features · ${m.trainingCount} training / ${m.validationCount} validation · accuracy ${Number(m.validationAccuracy).toFixed(3)}`;}catch(e){if(e.message==='HTTP 404')$('model-info').textContent='No active model.';else $('model-info').textContent=e.message;}}
 // Crawled URLs and descriptions are untrusted; never inject them as HTML.
 function externalLink(parent,url,label){
@@ -53,13 +75,13 @@ async function vacancies(cursors=vacancyCursors){
   $('vacancy-page').textContent=`Page ${cursors.length} · ${visible.length} vacancies`;
   $('vacancy-prev').disabled=cursors.length<=1;$('vacancy-next').disabled=!vacancyNext;
 }
-async function refresh(){if(tab==='workers')await workers();else if(tab==='vacancies')await vacancies();else{await Promise.all([trace(),training(),model(),drive().catch(e=>{$('drive-status').textContent=e.message;clear('drive-rows',[],3);})]);}return 'Ready.';}
-function setTab(name){if(busy)return;tab=name;for(const x of ['workers','classification','vacancies']){$(x).hidden=x!==name;$(x+'-tab').setAttribute('aria-selected',String(x===name));}run(refresh);}
-$('workers-tab').onclick=()=>setTab('workers');$('classification-tab').onclick=()=>setTab('classification');$('vacancies-tab').onclick=()=>setTab('vacancies');$('connect').onclick=()=>run(refresh);
+async function refresh(){if(tab==='workers')await workers();else if(tab==='vacancies')await vacancies();else if(tab==='statistics')await statistics();else{await Promise.all([trace(),training(),model(),drive().catch(e=>{$('drive-status').textContent=e.message;clear('drive-rows',[],3);})]);}return 'Ready.';}
+function setTab(name){if(busy)return;tab=name;for(const x of ['workers','classification','vacancies','statistics']){$(x).hidden=x!==name;$(x+'-tab').setAttribute('aria-selected',String(x===name));}if(name!=='statistics')run(refresh);}
+$('workers-tab').onclick=()=>setTab('workers');$('classification-tab').onclick=()=>setTab('classification');$('vacancies-tab').onclick=()=>setTab('vacancies');$('statistics-tab').onclick=()=>setTab('statistics');$('statistics-refresh').onclick=statistics;$('connect').onclick=()=>run(refresh);
 $('vacancy-prev').onclick=()=>{if(vacancyCursors.length>1)run(()=>vacancies(vacancyCursors.slice(0,-1)));};
 $('vacancy-next').onclick=()=>{if(vacancyNext)run(()=>vacancies([...vacancyCursors,vacancyNext]));};
 $('start-worker').onsubmit=e=>{e.preventDefault();run(async()=>{await json('/workers/start',{method:'POST',body:{crawler:$('worker-kind').value,trace:$('worker-trace').checked}});await workers();return 'Worker started.';});};
-$('seed').onsubmit=e=>{e.preventDefault();run(async()=>{const r=await json('/urls',{method:'POST',body:{url:$('seed-url').value,crawler:$('seed-kind').value,refresh:$('seed-refresh').checked}});await queueLengths().catch(()=>{});return r.status||'Seed added.';});};
+$('seed').onsubmit=e=>{e.preventDefault();run(async()=>{const r=await json('/urls',{method:'POST',body:{url:$('seed-url').value,crawler:$('seed-kind').value,refresh:$('seed-refresh').checked}});return r.status||'Seed added.';});};
 $('upload').onsubmit=e=>{e.preventDefault();run(async()=>{const file=$('training-file').files[0];if(!file)throw Error('Choose a file.');if(file.size>128*1024*1024)throw Error('File exceeds 128 MiB.');const r=await json('/training/upload',{method:'POST',body:file,raw:true});$('upload').reset();await training();return 'Imported '+r.count+' records.';});};
 $('drive-refresh').onclick=()=>run(drive);$('train').onclick=()=>run(async()=>{if(!confirm('Train and replace the active model?'))return 'Cancelled.';await json('/model/train',{method:'POST'});await model();return 'Model trained and activated.';});
 // Refresh worker state only; no automatic mutations or Drive operations.
