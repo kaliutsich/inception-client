@@ -90,3 +90,18 @@ Active model is shown above Training files. Select at least two batches using ch
 ### Agent vacancy API
 
 `GET /api/vacancies?status=to%20process&limit=20` (summary, cursor `after`), `GET /api/vacancies/{id}` (full vacancy with description and applyUrl), `POST /api/vacancies/{id}/status` (`status`, optional `expectedStatus`). Use only over the trusted WireGuard network; Client intentionally has no token. No application submission endpoint is added by this change. Extension upload accepts optional `applyUrl`.
+
+
+## CI code coverage
+
+The `coverage` job runs before deployment on an isolated Linux x64 runner. It publishes a temporary .NET 10 build, instruments only the `Inception.Client` assembly using Coverlet Console, runs existing API smoke tests and applicable internal, browser and restart checks, and merges hit data (not averages of percentages). The deployment image is built and smoke-tested separately on the original target architecture. No instrumentation is installed on the VM.
+
+The GitHub Actions job log and Summary contain actual line/branch counts and percentages. The `inception-client-coverage` artifact contains Cobertura XML, LCOV and Coverlet JSON, including per-phase results. Test source files named `*Checks.cs` are excluded from the coverage denominator, not production paths. Coverage thresholds are opt-in repository variables `COVERAGE_MIN_LINE` and `COVERAGE_MIN_BRANCH` (0–100; default 0 until the initial baseline is measured). A failed test, missing/empty coverage or configured threshold failure blocks deployment.
+
+Local run (Linux with .NET 10 and Python 3; Discovery additionally needs `librocksdb-dev` and `libatomic1`):
+
+```bash
+bash scripts/coverage.sh Client
+```
+
+The Client coverage suite additionally requires `pip install playwright==1.57.0` and `python -m playwright install --with-deps chromium`. It exercises the real UI against the local Discovery mock. Coverlet does not measure JavaScript coverage.

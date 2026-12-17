@@ -432,3 +432,6 @@ data/
 !.env.example
 credentials.json
 tokens/
+
+# Generated code coverage
+/coverage/

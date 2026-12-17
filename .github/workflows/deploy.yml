@@ -12,6 +12,34 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  coverage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install browser for UI tests
+        run: |
+          python3 -m pip install playwright==1.57.0
+          python3 -m playwright install --with-deps chromium
+      - name: Run tests and measure Coverlet coverage
+        env:
+          COVERAGE_MIN_LINE: ${{ vars.COVERAGE_MIN_LINE || '0' }}
+          COVERAGE_MIN_BRANCH: ${{ vars.COVERAGE_MIN_BRANCH || '0' }}
+        run: bash scripts/coverage.sh Client
+      - name: Upload coverage reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: inception-client-coverage
+          path: coverage/
+          if-no-files-found: warn
+
   detect:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -62,7 +90,7 @@ jobs:
           ssh inception-vm 'test "$(id -u)" != 0 && sudo -n docker info >/dev/null && sudo -n docker compose version && command -v curl && command -v gzip && mkdir -p "$HOME/inception-client/scripts"'
 
   deploy:
-    needs: detect
+    needs: [detect, coverage]
     runs-on: ${{ needs.detect.outputs.runner }}
     timeout-minutes: 60
     env:
