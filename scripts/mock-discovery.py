@@ -70,8 +70,8 @@ class Handler(BaseHTTPRequestHandler):
             if status not in ('to process','in progress','applied','rejected'):return self.reply({'error':'Invalid status'},400)
             self.statuses[id]=status
             return self.reply({'id':id,'status':status})
-        if p=='/statistics' and self.command=='GET':return self.reply({'general':123456,'vacancy':42,'uniqueHostnames':321})
-        if p=='/queues/lengths' and self.command=='GET':return self.reply({'general':123456,'vacancy':42})
+        if p=='/statistics' and self.command=='GET':return self.reply({'general':123456,'vacancy':42,'uniqueHostnames':321,'vacancyProbes':12})
+        if p=='/queues/lengths' and self.command=='GET':return self.reply({'general':123456,'vacancy':42,'vacancyProbes':12})
         if p=='/workers' and self.command=='GET':return self.reply([])
         if p=='/workers/start':
             try:

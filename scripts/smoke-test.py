@@ -20,8 +20,8 @@ assert training.index(b'model-info')<training.index(b'training-rows') and b'merg
 assert b'id="token"' not in req('/')
 assert b'/api' in req('/app.js')
 assert obj('/api/workers')==[]
-assert obj('/api/queues/lengths')=={'general':123456,'vacancy':42}
-assert obj('/api/statistics')=={'general':123456,'vacancy':42,'uniqueHostnames':321}
+assert obj('/api/queues/lengths')=={'general':123456,'vacancy':42,'vacancyProbes':12}
+assert obj('/api/statistics')=={'general':123456,'vacancy':42,'uniqueHostnames':321,'vacancyProbes':12}
 assert all(x in req('/') for x in (b'general-queue-length',b'vacancy-queue-length',b'unique-hostnames',b'statistics-refresh'))
 error('/api/workers/start',403,method='POST',data={'crawler':'General'},headers={'Origin':'https://other.example'})
 page=obj('/api/vacancies?limit=51')
