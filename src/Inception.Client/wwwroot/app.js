@@ -29,7 +29,7 @@ async function run(fn){if(busy)return;busy=true;status('Working…');try{const m
 async function download(path,id,name){const blob=await (await request(query(path,id))).blob();const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);}
 async function statistics(){
   if(statsBusy)return;statsBusy=true;const button=$('statistics-refresh');button.disabled=true;
-  try{const counts=await json('/statistics');$('general-queue-length').textContent=counts.general.toLocaleString();$('vacancy-queue-length').textContent=counts.vacancy.toLocaleString();$('vacancy-probe-count').textContent=Number.isFinite(counts.vacancyProbes)?counts.vacancyProbes.toLocaleString():'—';$('vacancy-page-count').textContent=Number.isFinite(counts.vacancyProbes)?(counts.vacancy-counts.vacancyProbes).toLocaleString():'—';$('unique-hostnames').textContent=counts.uniqueHostnames.toLocaleString();$('statistics-time').textContent='Updated '+new Date().toLocaleString();}
+  try{const counts=await json('/statistics');$('general-queue-length').textContent=counts.general.toLocaleString();$('vacancy-queue-length').textContent=counts.vacancy.toLocaleString();$('unique-hostnames').textContent=counts.uniqueHostnames.toLocaleString();$('statistics-time').textContent='Updated '+new Date().toLocaleString();}
   catch(e){$('statistics-time').textContent='Refresh failed: '+e.message;}
   finally{statsBusy=false;button.disabled=false;}
 }

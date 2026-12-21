@@ -42,8 +42,9 @@ with sync_playwright() as pw:
     expect(page.locator('#general-queue-length')).to_have_text('—')
     page.locator('#statistics-refresh').click()
     expect(page.locator('#unique-hostnames')).to_have_text('321')
-    expect(page.locator('#vacancy-probe-count')).to_have_text('12')
-    expect(page.locator('#vacancy-page-count')).to_have_text('30')
+    expect(page.locator('#vacancy-queue-length')).to_have_text('42')
+    expect(page.locator('#vacancy-probe-count')).to_have_count(0)
+    expect(page.locator('#vacancy-page-count')).to_have_count(0)
     assert not errors,errors
     browser.close()
 print('Client browser checks passed: pagination, filtering, Apply URL, status change, reload, manual statistics refresh')
