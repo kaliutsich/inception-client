@@ -1,9 +1,11 @@
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+from threading import Event
 from urllib.parse import urlparse, parse_qs
 class Handler(BaseHTTPRequestHandler):
     MAX_BODY = 128 * 1024 * 1024
     statuses = {}
+    stream_release = Event()
 
     def read_exact(self, size):
         data = self.rfile.read(size)
@@ -82,8 +84,22 @@ class Handler(BaseHTTPRequestHandler):
         if p=='/urls':return self.reply({'status':'Queued'})
         if p=='/trace/vacancy/files':return self.reply([{'id':'worker/file.jsonl','name':'file.jsonl','active':False}] if self.command=='GET' else {'deleted':True})
         if p=='/trace/vacancy/download':return self.reply(b'{"url":"https://example.com"}\n',raw=True)
-        if p=='/training/files':return self.reply([] if self.command=='GET' else {'deleted':True})
-        if p=='/training/files/download':return self.reply(b'[]',raw=True)
+        if p=='/training/files':
+            if self.command=='GET':self.stream_release.set()
+            return self.reply([] if self.command=='GET' else {'deleted':True})
+        if p=='/training/files/download':
+            if q.get('id')==['streamed.json']:
+                # The last bytes depend on a second request from the test. A
+                # buffering proxy cannot return the first bytes before this.
+                self.stream_release.clear()
+                first=b'['+b' '*65535
+                last=b']'
+                self.send_response(200);self.send_header('Content-Type','application/json')
+                self.send_header('Content-Length',str(len(first)+len(last)));self.end_headers()
+                self.wfile.write(first);self.wfile.flush()
+                if self.stream_release.wait(20):self.wfile.write(last);self.wfile.flush()
+                return
+            return self.reply(b'[]',raw=True)
         if p=='/training/files/merge' and self.command=='POST':
             ids=json.loads(data)['ids']
             if ids!=['batch-2.json','batch-1.json']:return self.reply({'error':'Selection order lost'},400)

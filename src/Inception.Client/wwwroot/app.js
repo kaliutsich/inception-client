@@ -26,6 +26,7 @@ function cell(row,text,cls){const td=row.insertCell();td.textContent=text??'—'
 function action(td,title,handler,disabled=false){const b=document.createElement('button');b.type='button';b.textContent=title;b.disabled=disabled;b.addEventListener('click',()=>run(handler));td.append(b);}
 function clear(id,rows,cols){const tbody=$(id);tbody.replaceChildren();if(!rows.length){const td=cell(tbody.insertRow(),'No records');td.colSpan=cols;}return tbody;}
 async function run(fn){if(busy)return;busy=true;status('Working…');try{const message=await fn();status(message||'Ready.');}catch(e){status(e.message,true);}finally{busy=false;}}
+function nativeDownload(td,path,id,name){const b=document.createElement('button');b.type='button';b.textContent='Download';b.addEventListener('click',()=>{const a=document.createElement('a');a.href='/api'+query(path,id);a.download=name;document.body.append(a);a.click();a.remove();});td.append(b);}
 async function download(path,id,name){const blob=await (await request(query(path,id))).blob();const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);}
 async function statistics(){
   if(statsBusy)return;statsBusy=true;const button=$('statistics-refresh');button.disabled=true;
@@ -73,7 +74,7 @@ async function training(){
     checkbox.addEventListener('change',()=>{if(checkbox.checked)selectedTraining.add(f.id);else selectedTraining.delete(f.id);updateMergeSelection();});
     label.append(checkbox,order);select.append(label);
     cell(row,f.name,'id');cell(row,size(f.bytes));cell(row,date(f.modifiedUtc));const td=cell(row,'','actions');
-    action(td,'Download',()=>download('/training/download',f.id,f.name));
+    nativeDownload(td,'/training/download',f.id,f.name);
     action(td,'Delete',async()=>{if(!confirm('Delete training batch '+f.name+' and recalculate hostname confirmations?'))return 'Cancelled.';await json(query('/training',f.id),{method:'DELETE'});await training();return 'Deleted. Retrain to update model.';});
   }
   updateMergeSelection();

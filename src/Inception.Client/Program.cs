@@ -61,7 +61,7 @@ app.MapPost("/api/trace/move",(FileRequest input,DiscoveryApi d,DriveFiles drive
     return Results.Ok(new{moved=true,driveId=result});
 },ct));
 app.MapGet("/api/training",(DiscoveryApi d,CancellationToken ct)=>d.Forward(HttpMethod.Get,"/training/files",ct));
-app.MapGet("/api/training/download",async (string id,DiscoveryApi d,CancellationToken ct)=>Results.File(await d.GetBytes(DiscoveryApi.Query("/training/files/download",id),ct),"application/json",Path.GetFileName(id)));
+app.MapGet("/api/training/download",(string id,DiscoveryApi d,HttpContext context,CancellationToken ct)=>d.DownloadTraining(id,context,ct));
 app.MapDelete("/api/training",(string id,DiscoveryApi d,CancellationToken ct)=>d.Forward(HttpMethod.Delete,DiscoveryApi.Query("/training/files",id),ct));
 app.MapPost("/api/training/merge",(TrainingMergeRequest input,DiscoveryApi d,CancellationToken ct)=>d.Forward(HttpMethod.Post,"/training/files/merge",ct,JsonContent.Create(input)));
 app.MapPost("/api/training/upload",async (HttpRequest request,DiscoveryApi d,CancellationToken ct)=>{

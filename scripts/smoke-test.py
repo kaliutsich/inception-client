@@ -49,6 +49,14 @@ assert obj('/api/trace')[0]['active']==False
 assert b'example.com' in req('/api/trace/download?id=worker%2Ffile.jsonl')
 assert obj('/api/trace?id=worker%2Ffile.jsonl','DELETE')['deleted']
 assert obj('/api/training')==[] and req('/api/training/download?id=batch.json')==b'[]'
+# Prove the proxy forwards a live stream rather than waiting for its entire
+# upstream body. The mock withholds the final byte until the list request.
+with urllib.request.urlopen(BASE+'/api/training/download?id=streamed.json',timeout=10) as response:
+    assert response.status==200 and 'streamed.json' in response.headers['Content-Disposition']
+    assert response.read(65536)==b'['+b' '*65535
+    assert obj('/api/training')==[]
+    assert response.read()==b']'
+
 assert obj('/api/training/upload','POST',[{'confirmedClassification':'Architect'}])['count']==1
 assert obj('/api/training?id=batch.json','DELETE')['deleted']
 assert obj('/api/training/merge','POST',{'ids':['batch-2.json','batch-1.json']})=={'targetId':'batch-2.json','count':3,'mergedFiles':2}
